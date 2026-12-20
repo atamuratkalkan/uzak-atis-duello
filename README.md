@@ -1,6 +1,6 @@
 # Uzak Atış
 
-İki kişilik, masaüstü tarayıcıda oynanan birinci şahıs keskin nişancı düellosu.
+Masaüstü tarayıcıda tek başına veya arkadaşınla oynayabileceğin birinci şahıs keskin nişancı düellosu.
 
 **Oyna:** https://uzak-atis-duello-2026-12-20.atamuratkalkandsi.chatgpt.site/
 
@@ -8,7 +8,9 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 
 ## Oynanış
 
-- Oda sahibi bağlantı oluşturur; arkadaşı bağlantıyla katılır.
+- **Tek kişilik** seçiliyken haritayı ve tüfeğini seç. **Avcı modunu başlat** düğmesine basıp oyun ekranına tıkla. Karşıdaki hareketli rakibi namlu parlamasından ve atış sesinden bul. Esc ile duraklatabilir veya ana menüye dönebilirsin.
+- **Arkadaşla oyna** bölümünde oda kurup bağlantıyı paylaş. Arkadaşın bağlandığında düelloyu başlat.
+- Kartlarda güç ve atış hızı 3 üzerinden gösterilir. Ağır en yüksek hasarı verir, Seri en sık ateş eder.
 - Üç harita: Kanyon, Dağ Geçidi, Sanayi Bölgesi.
 - Üç tüfek: Ağır, Dengeli, Seri. Her birinin atış aralığı, mermi hızı, hava direnci ve isabet bölgesi hasarı farklıdır.
 - 100 can, 3 dakikalık turlar, 3 tur galibiyetine ulaşan oyuncu maçı kazanır.
@@ -19,6 +21,8 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 ## Kontroller
 
 WASD ile hareket et, fareyle bak, sağ tıkla dürbünü aç veya kapat, sol tıkla ateş et.
+
+Sesleri menüden veya M tuşuyla açıp kapatabilirsin. Atış, yankı, mermi geçişi, çarpma, adım, rüzgâr, nefes ve kalp atışı efektleri Web Audio ile üretilir. Rakibin atış sesi mesafeye göre gecikir.
 
 Dürbündeyken Space’e basılı tutarak nişanını en fazla 5 saniye sabitle. Son saniyede hafif bir titreme başlar. Tuşu bıraktığında veya süre dolduğunda nişan kısa süre sallanır. Nefesini ne kadar uzun tutarsan toparlanman o kadar uzun sürer (en fazla 4 saniye). Gösterge dolduğunda yeniden Space’e bas.
 

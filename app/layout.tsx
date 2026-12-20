@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Uzak Atış — 1v1 Keskin Nişancı Düellosu",
-  description: "Üç harita, üç tüfek ve gerçekçi mermi fiziğiyle iki kişilik tarayıcı düellosu.",
+  title: "Uzak Atış — Avcı ve 1v1 Düello",
+  description: "Tarayıcıda üç harita ve üç tüfekle tek başına Avcı’ya karşı veya arkadaşınla oyna.",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",

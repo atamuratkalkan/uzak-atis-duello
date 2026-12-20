@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DuelGame } from "../components/duel-game";
+import { Crosshair, UserRound, UsersRound, Volume2, VolumeX, Play } from "lucide-react";
+import { RifleCards } from "../components/rifle-cards";
+import { RangeSky } from "../components/range-sky";
 import { GameMessage, MAPS, MapId, WEAPONS, WeaponId } from "../lib/duel-config";
 
 type Room = { code: string; token: string; role: "host" | "guest" };
@@ -40,6 +43,8 @@ function randomWind(map: MapId) {
 }
 
 export default function Home() {
+  const [solo, setSolo] = useState(true);
+  const [sound, setSound] = useState(true);
   const [inviteCode, setInviteCode] = useState("");
   const [room, setRoom] = useState<Room | null>(null);
   const [name, setName] = useState("Oyuncu");
@@ -61,7 +66,8 @@ export default function Home() {
 
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get("oda");
-    if (code) setInviteCode(code.toUpperCase());
+    if (code) { setInviteCode(code.toUpperCase()); setSolo(false); }
+    setSound(localStorage.getItem("duel-sound") !== "off");
     const saved = sessionStorage.getItem("duel-room");
     if (saved) {
       try {
@@ -219,18 +225,37 @@ export default function Home() {
     location.href = "/";
   }
 
-  if (match && room) {
-    return <DuelGame initial={match} role={room.role} send={send} register={registerGame} onLeave={leave} />;
+  function toggleSound() {
+    localStorage.setItem("duel-sound", sound ? "off" : "on");
+    setSound(!sound);
+  }
+  if (match && (room || solo)) {
+    return <DuelGame initial={match} solo={!room} sound={sound} toggleSound={toggleSound} role={room?.role ?? "host"} send={send} register={registerGame} onLeave={room ? leave : () => setMatch(null)} />;
   }
 
   return (
     <main className="lobby-shell">
-      <div className="lobby-backdrop" />
+      <RangeSky />
       <section className="lobby-card">
-        <div className="brand"><span className="brand-mark">◎</span> UZAK ATIŞ <span className="brand-tag">1V1 DÜELLO</span></div>
-        <h1>Mesafeyi oku.<br />Rüzgârı hisset.<br /><em>Atışını yap.</em></h1>
-        <p className="intro">İki arkadaş, üç harita, üç tüfek. Gerçek uçuş süresi, düşüş ve rüzgâr. Hesap açmadan özel oda bağlantısıyla oynayın.</p>
-        {!room ? (
+        <header className="title-row"><h1><Crosshair aria-hidden="true"/> UZAK <em>ATIŞ</em></h1>
+          <button className="sound-switch" aria-pressed={sound} onClick={toggleSound}>{sound ? <Volume2/> : <VolumeX/>} Ses {sound ? "açık" : "kapalı"}</button>
+        </header>
+        {!room && <div className="modes">
+          <button aria-pressed={solo} onClick={()=>{setSolo(true);setStatus("");}}><UserRound/>Tek kişilik</button>
+          <button aria-pressed={!solo} onClick={()=>setSolo(false)}><UsersRound/>Arkadaşla oyna</button>
+        </div>}
+        <div className="setup-grid">
+          <label>İsmin<input value={name} maxLength={24} onChange={(event) => setName(event.target.value)} /></label>
+          <label>Harita<select value={map} disabled={room?.role === "guest"} onChange={(event) => setMap(event.target.value as MapId)}>{Object.entries(MAPS).map(([id, item]) => <option key={id} value={id}>{item.name} · {item.description.split(" · ")[0]}</option>)}</select></label>
+        </div>
+        <h2>Tüfeğini seç</h2>
+        <RifleCards value={weapon} choose={setWeapon}/>
+        {!room && solo ? <>
+          <p className="mode-hint">Avcıya karşı oyna. Namlusunun parlamasını izle, atış sesini dinle. 3 tur kazanan maçı alır.</p>
+          <button className="primary-button solo-start" onClick={() => setMatch({
+            map, wind: randomWind(map), round: 1, scores: [0,0], weapons: [weapon,"balanced"], names: [name.trim() || "Oyuncu","Avcı"],
+          })}><Play size={17} fill="currentColor"/> Avcı modunu başlat</button>
+        </> : !room ? (
           <div className="join-box">
             <button className="primary-button" onClick={createRoom}>Oda kur</button>
             <div className="join-row"><input aria-label="Oda kodu" placeholder="Oda kodu" value={inviteCode} maxLength={8} onChange={(event) => setInviteCode(event.target.value.toUpperCase())} onKeyDown={(event) => { if (event.key === "Enter") void joinRoom(); }} /><button onClick={joinRoom} disabled={inviteCode.length < 8}>Odaya gir</button></div>
@@ -243,15 +268,11 @@ export default function Home() {
             {!connected && (status.includes("kurulamadı") || status.includes("koptu")) && <button onClick={room.role === "host" ? createRoom : leave}>{room.role === "host" ? "Yeni oda aç" : "Ana menüye dön"}</button>}
           </div>
         )}
-        <div className="setup-grid">
-          <label>İsmin<input value={name} maxLength={24} onChange={(event) => setName(event.target.value)} /></label>
-          <label>Tüfek<select value={weapon} onChange={(event) => setWeapon(event.target.value as WeaponId)}>{Object.entries(WEAPONS).map(([id, item]) => <option key={id} value={id}>{item.name} — {item.description}</option>)}</select></label>
-          <label>Harita<select value={map} disabled={room?.role === "guest"} onChange={(event) => setMap(event.target.value as MapId)}>{Object.entries(MAPS).map(([id, item]) => <option key={id} value={id}>{item.name} — {item.description}</option>)}</select></label>
-        </div>
+        {room && <button className="leave-room" onClick={leave}>Odadan çık</button>}
         {room?.role === "host" && <button className="primary-button start-button" onClick={startMatch} disabled={!connected}>Düelloyu başlat</button>}
         {room?.role === "guest" && connected && <p className="waiting-note">Oda sahibi düelloyu başlatacak.</p>}
         {status && !room && <p className="status-note" role="status">{status}</p>}
-        <p className="controls-note">WASD hareket · fare bakış · sağ tık dürbün · sol tık ateş · Dürbünde nefes tutmak için Space’e basılı tut (5 sn).</p>
+        <p className="controls-note"><kbd>WASD</kbd> Hareket <kbd>Sağ tık</kbd> Dürbün <kbd>Sol tık</kbd> Ateş <kbd>Space</kbd> Nefes tut <kbd>M</kbd> Ses</p>
       </section>
     </main>
   );
