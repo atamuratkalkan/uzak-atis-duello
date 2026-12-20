@@ -7,8 +7,18 @@ export class Movement {
   stance = 0;
   bend = 0;
   height = 0;
+  ground = 0;
   velocity = 0;
-  get airborne() { return this.height > 0 || this.velocity > 0; }
+  get airborne() { return this.height > this.ground || this.velocity > 0; }
+
+  // Each stair rises 20 cm. Off a ledge, keep the current height and fall.
+  tryFloor(next: number) {
+    const rise = next - this.height;
+    if (rise > (this.airborne ? 0.001 : 0.21)) return false;
+    if (!this.airborne && rise >= -0.21) this.height = next;
+    this.ground = next;
+    return true;
+  }
 
   jump() {
     if (this.airborne) return;
@@ -24,8 +34,9 @@ export class Movement {
     if (!this.airborne) return false;
     this.height += this.velocity*dt - 4.905*dt*dt;
     this.velocity -= 9.81*dt;
-    if (this.height > 0 || this.velocity > 0) return false;
-    this.height = this.velocity = 0;
+    if (this.height > this.ground || this.velocity > 0) return false;
+    this.height = this.ground;
+    this.velocity = 0;
     return true;
   }
 }

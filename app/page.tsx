@@ -67,6 +67,7 @@ export default function Home() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    if (params.get("harita") === "sanayi") setMap("industrial");
     const code = params.get("mod") === "tek" ? null : params.get("oda");
     if (code) { setInviteCode(code.toUpperCase()); setSolo(false); }
     setSound(localStorage.getItem("duel-sound") !== "off");

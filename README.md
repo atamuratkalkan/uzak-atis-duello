@@ -12,6 +12,7 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 - **Arkadaşla oyna** bölümünde oda kurup bağlantıyı paylaş. Arkadaşın bağlandığında düelloyu başlat.
 - Kartlarda güç ve atış hızı 3 üzerinden gösterilir. Ağır en yüksek hasarı verir, Seri en sık ateş eder.
 - Üç harita: Kanyon, Dağ Geçidi, Sanayi Bölgesi.
+- Sanayi Bölgesi’nde başlangıç noktaları arası 360 metre. İki tarafta da altı ev var. Sarı kenarlı dış merdivenlerden yürüyerek çatıya çıkabilir, çatıdaki ve sokaktaki küçük kasaların arkasına sığınabilirsin.
 - Üç tüfek: Ağır, Dengeli, Seri. Her birinin atış aralığı, mermi hızı, hava direnci ve isabet bölgesi hasarı farklıdır.
 - 100 can, 3 dakikalık turlar, 3 tur galibiyetine ulaşan oyuncu maçı kazanır.
 - Mermi uçuşu yerçekimi, karesel hava direnci ve rüzgârla güncellenir. Mermi yolunun her adımında nesnelerle kesişme kontrol edilir.
