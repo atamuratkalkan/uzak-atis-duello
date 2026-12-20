@@ -13,6 +13,7 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 - Üç tüfek: Ağır, Dengeli, Seri. Her birinin atış aralığı, mermi hızı, hava direnci ve isabet bölgesi hasarı farklıdır.
 - 100 can, 3 dakikalık turlar, 3 tur galibiyetine ulaşan oyuncu maçı kazanır.
 - Mermi uçuşu yerçekimi, karesel hava direnci ve rüzgârla güncellenir. Mermi yolunun her adımında nesnelerle kesişme kontrol edilir.
+- Kendi merminin izini sarı, rakibinkini açık mavi görürsün. Parlak uç merminin anlık konumunu, arkasında silinen çizgi son 0,32 saniyede izlediği yolu gösterir.
 - Dürbün mesafe ve rüzgârı gösterir; 300 m sıfırlama ve açısal nişangâh çizgileri vardır.
 
 ## Kontroller

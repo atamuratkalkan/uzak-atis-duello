@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Match } from "../app/page";
 import { Breath } from "../lib/breath";
+import { Tracer, tracerTexture } from "../lib/tracer";
 import { GameMessage, MAPS, MapId, WEAPONS, WeaponId, Zone } from "../lib/duel-config";
 
 type Props = {
@@ -14,7 +15,7 @@ type Props = {
   onLeave: () => void;
 };
 type Pose = { x: number; z: number; yaw: number };
-type Bullet = { pos: THREE.Vector3; vel: THREE.Vector3; owner: number; weapon: WeaponId; line: THREE.Line; ttl: number; authoritative: boolean };
+type Bullet = { pos: THREE.Vector3; vel: THREE.Vector3; owner: number; weapon: WeaponId; tracer: Tracer; ttl: number; authoritative: boolean };
 type Hud = { hp: [number, number]; scores: [number, number]; round: number; seconds: number; wind: number; distance: number; aimed: boolean; notice: string; overlay: string; running: boolean; finished: boolean };
 
 function sideHeight(map: MapId, player: number) {
@@ -93,6 +94,8 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
     const keys = new Set<string>();
     let breath = new Breath();
     const bullets: Bullet[] = [];
+    const fading: Tracer[] = [];
+    const textures = [tracerTexture(local === 0), tracerTexture(local === 1)];
     const coverMeshes: THREE.Object3D[] = [];
     const coverBoxes: { x: number; z: number; w: number; d: number }[] = [];
     const scene = new THREE.Scene();
@@ -202,11 +205,9 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
       setTimeout(() => { scene.remove(puff); puff.geometry.dispose(); (puff.material as THREE.Material).dispose(); }, 750);
     };
     const clearBullets = () => {
-      for (const bullet of bullets) {
-        scene.remove(bullet.line);
-        bullet.line.geometry.dispose();
-        (bullet.line.material as THREE.Material).dispose();
-      }
+      for (const bullet of bullets) bullet.tracer.dispose();
+      for (const tracer of fading) tracer.dispose();
+      fading.length = 0;
       bullets.length = 0;
     };
     const resetRound = (round: number, wind: number, scores: [number, number]) => {
@@ -272,13 +273,8 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
       const vel = new THREE.Vector3(aim[0], aim[1], aim[2]).normalize();
       vel.y += 9.81 * 300 / (2 * gun.speed * gun.speed);
       vel.normalize().multiplyScalar(gun.speed);
-      const line = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints([pos.clone(), pos.clone()]),
-        new THREE.LineBasicMaterial({ color: owner === 0 ? 0xffe6aa : 0xb9f5ff, transparent: true, opacity: 0.55 }),
-      );
-      line.frustumCulled = false;
-      scene.add(line);
-      bullets.push({ pos, vel, owner, weapon: guns[owner], line, ttl: 2.4, authoritative });
+      const tracer = new Tracer(scene, textures[owner], owner === local);
+      bullets.push({ pos, vel, owner, weapon: guns[owner], tracer, ttl: 2.4, authoritative });
     };
 
     const hitBullet = (bullet: Bullet, point: THREE.Vector3, object: THREE.Object3D) => {
@@ -299,6 +295,12 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
     };
 
     const stepBullets = (dt: number) => {
+      for (let i = fading.length - 1; i >= 0; i--) {
+        if (!fading[i].draw(dt)) {
+          fading[i].dispose();
+          fading.splice(i, 1);
+        }
+      }
       windVector.set(state.wind, 0, 0);
       for (let i = bullets.length - 1; i >= 0; i--) {
         const bullet = bullets[i];
@@ -316,25 +318,22 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
           bullet.pos.addScaledVector(bullet.vel, step);
           direction.copy(bullet.pos).sub(previous);
           const length = direction.length();
-          if (bullet.authoritative) {
-            raycaster.set(previous, direction.normalize());
-            raycaster.far = length;
-            const hits = raycaster.intersectObjects([...avatars[1 - bullet.owner].parts, ...coverMeshes], false);
-            if (hits.length) {
-              hitBullet(bullet, hits[0].point, hits[0].object);
-              remove = true;
-            }
+          // Both players clip the visual to cover. Only the host resolves damage.
+          raycaster.set(previous, direction.normalize());
+          raycaster.far = length;
+          const hits = raycaster.intersectObjects([...avatars[1 - bullet.owner].parts, ...coverMeshes], false);
+          if (hits.length) {
+            bullet.pos.copy(hits[0].point);
+            hitBullet(bullet, hits[0].point, hits[0].object);
+            remove = true;
           }
           if (bullet.pos.y < -45 || bullet.pos.length() > 2000) remove = true;
-          const positions = (bullet.line.geometry as THREE.BufferGeometry).getAttribute("position") as THREE.BufferAttribute;
-          positions.setXYZ(0, previous.x, previous.y, previous.z);
-          positions.setXYZ(1, bullet.pos.x, bullet.pos.y, bullet.pos.z);
-          positions.needsUpdate = true;
+          bullet.tracer.record(bullet.pos, step);
         }
+        bullet.tracer.draw();
         if (remove) {
-          scene.remove(bullet.line);
-          bullet.line.geometry.dispose();
-          (bullet.line.material as THREE.Material).dispose();
+          bullet.tracer.stop();
+          fading.push(bullet.tracer);
           bullets.splice(i, 1);
         }
       }
@@ -547,6 +546,7 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
       window.removeEventListener("blur", clearInput);
       renderer.domElement.removeEventListener("contextmenu", onContext);
       clearBullets();
+      textures.forEach((texture) => texture.dispose());
       scene.traverse((object) => {
         if (object instanceof THREE.Mesh) {
           object.geometry.dispose();
