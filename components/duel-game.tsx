@@ -1,0 +1,565 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import type { Match } from "../app/page";
+import { GameMessage, MAPS, MapId, WEAPONS, WeaponId, Zone } from "../lib/duel-config";
+
+type Props = {
+  initial: Match;
+  role: "host" | "guest";
+  send: (message: GameMessage) => void;
+  register: (handler: ((message: GameMessage) => void) | null) => void;
+  onLeave: () => void;
+};
+type Pose = { x: number; z: number; yaw: number };
+type Bullet = { pos: THREE.Vector3; vel: THREE.Vector3; owner: number; weapon: WeaponId; line: THREE.Line; ttl: number; authoritative: boolean };
+type Hud = { hp: [number, number]; scores: [number, number]; round: number; seconds: number; wind: number; distance: number; aimed: boolean; notice: string; overlay: string; running: boolean; finished: boolean };
+
+function sideHeight(map: MapId, player: number) {
+  return map === "mountain" && player === 1 ? MAPS[map].highSide : 0;
+}
+
+function startDistance(map: MapId) {
+  return map === "mountain" ? 310 : map === "industrial" ? 220 : 250;
+}
+
+function makePlayer(color: number, hidden: boolean) {
+  const group = new THREE.Group();
+  const material = new THREE.MeshLambertMaterial({ color, visible: !hidden });
+  const headMaterial = new THREE.MeshLambertMaterial({ color: hidden ? 0xffffff : 0xf0c9a5, visible: !hidden });
+  const parts: THREE.Mesh[] = [];
+  const add = (geometry: THREE.BufferGeometry, x: number, y: number, z: number, zone: Zone, head = false) => {
+    const mesh = new THREE.Mesh(geometry, head ? headMaterial : material);
+    mesh.position.set(x, y, z);
+    mesh.userData.zone = zone;
+    group.add(mesh);
+    parts.push(mesh);
+  };
+  add(new THREE.SphereGeometry(0.29, 8, 6), 0, 1.63, 0, "head", true);
+  add(new THREE.BoxGeometry(0.64, 0.78, 0.32), 0, 1.08, 0, "body");
+  add(new THREE.BoxGeometry(0.18, 0.66, 0.24), -0.43, 1.05, 0, "arm");
+  add(new THREE.BoxGeometry(0.18, 0.66, 0.24), 0.43, 1.05, 0, "arm");
+  add(new THREE.BoxGeometry(0.23, 0.69, 0.27), -0.18, 0.37, 0, "leg");
+  add(new THREE.BoxGeometry(0.23, 0.69, 0.27), 0.18, 0.37, 0, "leg");
+  return { group, parts };
+}
+
+export function DuelGame({ initial, role, send, register, onLeave }: Props) {
+  const mountRef = useRef<HTMLDivElement>(null);
+  const rematchRef = useRef<() => void>(() => {});
+  const [hud, setHud] = useState<Hud>({
+    hp: [100, 100], scores: initial.scores, round: initial.round, seconds: 180,
+    wind: initial.wind, distance: 0, aimed: false, notice: "", overlay: "Düello başlıyor", running: true, finished: false,
+  });
+  const [locked, setLocked] = useState(false);
+
+  useEffect(() => {
+    const mount = mountRef.current;
+    if (!mount) return;
+    const local = role === "host" ? 0 : 1;
+    const enemy = 1 - local;
+    const isHost = role === "host";
+    const map = initial.map;
+    const distance = startDistance(map);
+    const startingPitch = Math.atan2(
+      sideHeight(map, enemy) + 1.05 - (sideHeight(map, local) + 1.62),
+      2 * distance,
+    );
+    const palette = MAPS[map].colors;
+    const guns = initial.weapons;
+    const state = {
+      hp: [100, 100] as [number, number],
+      scores: [...initial.scores] as [number, number],
+      round: initial.round,
+      seconds: 180,
+      wind: initial.wind,
+      running: true,
+      finished: false,
+      lastShot: 0,
+      timeAccum: 0,
+      poseAccum: 0,
+      aim: false,
+      steady: false,
+      noticeTimer: 0 as ReturnType<typeof setTimeout> | number,
+    };
+    let yaw = local === 0 ? 0 : Math.PI;
+    let pitch = startingPitch;
+    let fallbackLook = false;
+    let disposed = false;
+    let frame = 0;
+    let lastFrame = performance.now();
+    const keys = new Set<string>();
+    const bullets: Bullet[] = [];
+    const coverMeshes: THREE.Object3D[] = [];
+    const coverBoxes: { x: number; z: number; w: number; d: number }[] = [];
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(palette.sky);
+    scene.fog = new THREE.Fog(palette.sky, 850, 1550);
+    const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 1700);
+    camera.rotation.order = "YXZ";
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.shadowMap.enabled = false;
+    renderer.domElement.className = "world-canvas";
+    mount.appendChild(renderer.domElement);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x41505b, 2.2));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    sun.position.set(-170, 260, 120);
+    scene.add(sun);
+
+    const box = (x: number, y: number, z: number, w: number, h: number, d: number, color: number, solid = false) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
+      mesh.position.set(x, y, z);
+      scene.add(mesh);
+      if (solid) {
+        coverMeshes.push(mesh);
+        coverBoxes.push({ x, z, w, d });
+      }
+      return mesh;
+    };
+    const canyonFloor = box(0, -38, 0, 1200, 6, 800, palette.floor);
+    coverMeshes.push(canyonFloor);
+    for (let player = 0; player < 2; player++) {
+      const sign = player === 0 ? 1 : -1;
+      const level = sideHeight(map, player);
+      const platform = box(0, level - 2, sign * distance, 250, 4, 175, palette.ground);
+      coverMeshes.push(platform);
+      const positions = map === "industrial"
+        ? [[-65, -36, 18, 11, 18], [-18, -25, 12, 7, 11], [30, -42, 20, 14, 18], [69, -12, 13, 9, 13], [-42, 28, 15, 7, 12], [49, 33, 17, 8, 10]]
+        : map === "mountain"
+          ? [[-68, -34, 18, 7, 10], [-24, -52, 13, 6, 9], [34, -28, 17, 8, 12], [72, 19, 13, 5, 10], [-50, 36, 15, 6, 12]]
+          : [[-70, -30, 19, 6, 11], [-25, -47, 13, 5, 9], [33, -35, 20, 7, 12], [72, 15, 14, 5, 10], [-49, 32, 16, 5, 10]];
+      for (const [x, offset, w, h, d] of positions) {
+        box(x, level + h / 2, sign * (distance + offset), w, h, d, palette.cover, true);
+      }
+      for (let i = 0; i < 9; i++) {
+        const x = -118 + i * 29;
+        const z = sign * (distance + 83);
+        box(x, level + 4 + (i % 3) * 2, z, 7 + (i % 2) * 4, 8 + (i % 3) * 4, 9, palette.floor);
+      }
+    }
+    for (let i = 0; i < 11; i++) {
+      const x = -500 + i * 100;
+      const height = 60 + (i * 37) % 90;
+      const mesh = new THREE.Mesh(
+        new THREE.ConeGeometry(65 + (i % 3) * 15, height, 4),
+        new THREE.MeshLambertMaterial({ color: palette.cover }),
+      );
+      mesh.position.set(x, -16 + height / 2, -600);
+      scene.add(mesh);
+    }
+
+    const avatars = [
+      makePlayer(0xf3ad76, local === 0),
+      makePlayer(0x62d9e2, local === 1),
+    ];
+    avatars.forEach(({ group }) => scene.add(group));
+    const poses: [Pose, Pose] = [
+      { x: 0, z: distance, yaw: 0 },
+      { x: 0, z: -distance, yaw: Math.PI },
+    ];
+    const updateAvatar = (player: number) => {
+      avatars[player].group.position.set(poses[player].x, sideHeight(map, player), poses[player].z);
+      avatars[player].group.rotation.y = poses[player].yaw;
+      avatars[player].group.updateMatrixWorld(true);
+    };
+    updateAvatar(0);
+    updateAvatar(1);
+    camera.position.set(0, sideHeight(map, local) + 1.62, poses[local].z);
+    const raycaster = new THREE.Raycaster();
+    let lastDistance = Math.round(2 * distance);
+    const direction = new THREE.Vector3();
+    const windVector = new THREE.Vector3();
+    const temp = new THREE.Vector3();
+
+    const updateHud = (extra: Partial<Hud> = {}) => {
+      setHud({
+        hp: [...state.hp] as [number, number],
+        scores: [...state.scores] as [number, number],
+        round: state.round,
+        seconds: state.seconds,
+        wind: state.wind,
+        distance: extra.distance ?? 0,
+        aimed: state.aim,
+        notice: extra.notice ?? "",
+        overlay: extra.overlay ?? "",
+        running: state.running,
+        finished: state.finished,
+      });
+    };
+    const notice = (message: string) => {
+      clearTimeout(state.noticeTimer);
+      setHud((current) => ({ ...current, notice: message }));
+      state.noticeTimer = setTimeout(() => setHud((current) => ({ ...current, notice: "" })), 1300);
+    };
+    const impact = (point: THREE.Vector3) => {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.35, 6, 4), new THREE.MeshBasicMaterial({ color: palette.accent, transparent: true, opacity: 0.8 }));
+      puff.position.copy(point);
+      scene.add(puff);
+      setTimeout(() => { scene.remove(puff); puff.geometry.dispose(); (puff.material as THREE.Material).dispose(); }, 750);
+    };
+    const clearBullets = () => {
+      for (const bullet of bullets) {
+        scene.remove(bullet.line);
+        bullet.line.geometry.dispose();
+        (bullet.line.material as THREE.Material).dispose();
+      }
+      bullets.length = 0;
+    };
+    const resetRound = (round: number, wind: number, scores: [number, number]) => {
+      state.hp = [100, 100];
+      state.scores = [...scores] as [number, number];
+      state.round = round;
+      state.seconds = 180;
+      state.wind = wind;
+      state.running = true;
+      state.finished = false;
+      state.timeAccum = 0;
+      clearBullets();
+      poses[0] = { x: 0, z: distance, yaw: 0 };
+      poses[1] = { x: 0, z: -distance, yaw: Math.PI };
+      yaw = local === 0 ? 0 : Math.PI;
+      pitch = startingPitch;
+      updateAvatar(0);
+      updateAvatar(1);
+      camera.position.set(0, sideHeight(map, local) + 1.62, poses[local].z);
+      updateHud({ overlay: `${round}. tur` });
+      setTimeout(() => { if (!disposed) setHud((current) => ({ ...current, overlay: "" })); }, 1400);
+    };
+    const endRound = (winner: number | null) => {
+      if (!isHost || !state.running) return;
+      state.running = false;
+      if (winner !== null) state.scores[winner]++;
+      const finished = Math.max(...state.scores) >= 3;
+      state.finished = finished;
+      const label = winner === null ? "Berabere" : `${initial.names[winner]} turu kazandı`;
+      const display = finished ? `${initial.names[winner ?? 0]} maçı kazandı` : label;
+      updateHud({ overlay: display });
+      send({ type: "round_end", winner, scores: state.scores, finished, label: display });
+      if (finished) {
+        if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
+        fallbackLook = false;
+        setLocked(false);
+      }
+      if (!finished) {
+        setTimeout(() => {
+          if (disposed) return;
+          const [min, max] = MAPS[map].wind;
+          const value = Math.round((min + Math.random() * (max - min)) * 10) / 10 * (Math.random() < 0.5 ? -1 : 1);
+          resetRound(state.round + 1, value, state.scores);
+          send({ type: "new_round", round: state.round, wind: value, scores: state.scores });
+        }, 3200);
+      }
+    };
+    rematchRef.current = () => {
+      if (!isHost || !state.finished) return;
+      const [min, max] = MAPS[map].wind;
+      const value = Math.round((min + Math.random() * (max - min)) * 10) / 10 * (Math.random() < 0.5 ? -1 : 1);
+      resetRound(1, value, [0, 0]);
+      send({ type: "new_round", round: 1, wind: value, scores: [0, 0] });
+    };
+
+    const addBullet = (owner: number, origin: number[], aim: number[], authoritative: boolean) => {
+      if (!state.running) return;
+      const gun = WEAPONS[guns[owner]];
+      const pos = new THREE.Vector3(origin[0], origin[1], origin[2]);
+      const vel = new THREE.Vector3(aim[0], aim[1], aim[2]).normalize();
+      vel.y += 9.81 * 300 / (2 * gun.speed * gun.speed);
+      vel.normalize().multiplyScalar(gun.speed);
+      const line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([pos.clone(), pos.clone()]),
+        new THREE.LineBasicMaterial({ color: owner === 0 ? 0xffe6aa : 0xb9f5ff, transparent: true, opacity: 0.55 }),
+      );
+      line.frustumCulled = false;
+      scene.add(line);
+      bullets.push({ pos, vel, owner, weapon: guns[owner], line, ttl: 2.4, authoritative });
+    };
+
+    const hitBullet = (bullet: Bullet, point: THREE.Vector3, object: THREE.Object3D) => {
+      if (!bullet.authoritative || !state.running) return;
+      const zone = object.userData.zone as Zone | undefined;
+      if (zone) {
+        const victim = 1 - bullet.owner;
+        const amount = WEAPONS[bullet.weapon].damage[zone];
+        state.hp[victim] = Math.max(0, state.hp[victim] - amount);
+        updateHud();
+        notice(bullet.owner === local ? `İsabet · ${zone} · ${amount}` : `İsabet aldın · ${amount}`);
+        send({ type: "damage", victim, hp: state.hp[victim], amount, zone, point: point.toArray() });
+        if (state.hp[victim] <= 0) endRound(bullet.owner);
+      } else {
+        impact(point);
+        send({ type: "impact", point: point.toArray() });
+      }
+    };
+
+    const stepBullets = (dt: number) => {
+      windVector.set(state.wind, 0, 0);
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const bullet = bullets[i];
+        bullet.ttl -= dt;
+        let remove = bullet.ttl <= 0;
+        let remaining = dt;
+        while (remaining > 0 && !remove) {
+          const step = Math.min(remaining, 1 / 120);
+          remaining -= step;
+          const previous = bullet.pos.clone();
+          temp.copy(bullet.vel).sub(windVector);
+          const drag = WEAPONS[bullet.weapon].drag;
+          bullet.vel.addScaledVector(temp, -drag * temp.length() * step);
+          bullet.vel.y -= 9.81 * step;
+          bullet.pos.addScaledVector(bullet.vel, step);
+          direction.copy(bullet.pos).sub(previous);
+          const length = direction.length();
+          if (bullet.authoritative) {
+            raycaster.set(previous, direction.normalize());
+            raycaster.far = length;
+            const hits = raycaster.intersectObjects([...avatars[1 - bullet.owner].parts, ...coverMeshes], false);
+            if (hits.length) {
+              hitBullet(bullet, hits[0].point, hits[0].object);
+              remove = true;
+            }
+          }
+          if (bullet.pos.y < -45 || bullet.pos.length() > 2000) remove = true;
+          const positions = (bullet.line.geometry as THREE.BufferGeometry).getAttribute("position") as THREE.BufferAttribute;
+          positions.setXYZ(0, previous.x, previous.y, previous.z);
+          positions.setXYZ(1, bullet.pos.x, bullet.pos.y, bullet.pos.z);
+          positions.needsUpdate = true;
+        }
+        if (remove) {
+          scene.remove(bullet.line);
+          bullet.line.geometry.dispose();
+          (bullet.line.material as THREE.Material).dispose();
+          bullets.splice(i, 1);
+        }
+      }
+    };
+
+    const shoot = () => {
+      if (!state.running || (document.pointerLockElement !== renderer.domElement && !fallbackLook)) return;
+      const now = performance.now() / 1000;
+      const gun = WEAPONS[guns[local]];
+      if (now - state.lastShot < gun.interval) return;
+      state.lastShot = now;
+      camera.getWorldDirection(direction);
+      const origin = camera.position.toArray();
+      const aim = direction.toArray();
+      addBullet(local, origin, aim, isHost);
+      if (isHost) send({ type: "shot", owner: local, origin, aim });
+      else send({ type: "shoot", origin, aim });
+      pitch = Math.min(0.5, pitch + gun.recoil);
+      notice("Atış");
+    };
+
+    const onMessage = (message: GameMessage) => {
+      if (message.type === "pose" && Array.isArray(message.pose)) {
+        const [x, z, nextYaw] = message.pose as number[];
+        if ([x, z, nextYaw].every(Number.isFinite)) {
+          poses[enemy] = { x: THREE.MathUtils.clamp(x, -95, 95), z: THREE.MathUtils.clamp(z, -distance - 80, distance + 80), yaw: nextYaw };
+          updateAvatar(enemy);
+        }
+      } else if (message.type === "shoot" && isHost && Array.isArray(message.origin) && Array.isArray(message.aim)) {
+        addBullet(enemy, message.origin as number[], message.aim as number[], true);
+      } else if (message.type === "shot" && !isHost && Array.isArray(message.origin) && Array.isArray(message.aim)) {
+        addBullet(enemy, message.origin as number[], message.aim as number[], false);
+      } else if (message.type === "damage" && !isHost) {
+        const victim = Number(message.victim);
+        if (victim === 0 || victim === 1) {
+          state.hp[victim] = Number(message.hp);
+          updateHud();
+          notice(victim === local ? `İsabet aldın · ${message.amount}` : `İsabet · ${message.zone} · ${message.amount}`);
+        }
+        if (Array.isArray(message.point)) impact(new THREE.Vector3(...(message.point as [number, number, number])));
+      } else if (message.type === "impact" && !isHost && Array.isArray(message.point)) {
+        impact(new THREE.Vector3(...(message.point as [number, number, number])));
+      } else if (message.type === "time" && !isHost) {
+        state.seconds = Number(message.seconds);
+        setHud((current) => ({ ...current, seconds: state.seconds }));
+      } else if (message.type === "round_end" && !isHost) {
+        state.running = false;
+        state.finished = Boolean(message.finished);
+        state.scores = message.scores as [number, number];
+        updateHud({ overlay: String(message.label ?? "Tur bitti") });
+        if (state.finished) {
+          if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
+          fallbackLook = false;
+          setLocked(false);
+        }
+      } else if (message.type === "new_round" && !isHost) {
+        resetRound(Number(message.round), Number(message.wind), message.scores as [number, number]);
+      }
+    };
+    register(onMessage);
+
+    const canMove = (x: number, z: number) => {
+      const low = distance - 76;
+      const high = distance + 76;
+      if (Math.abs(x) > 103 || Math.abs(z) < low || Math.abs(z) > high || Math.sign(z) !== (local === 0 ? 1 : -1)) return false;
+      return !coverBoxes.some((cover) => Math.abs(x - cover.x) < cover.w / 2 + 0.55 && Math.abs(z - cover.z) < cover.d / 2 + 0.55);
+    };
+    const updateMovement = (dt: number) => {
+      if (!state.running || (document.pointerLockElement !== renderer.domElement && !fallbackLook)) return;
+      const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+      const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      const motion = new THREE.Vector3();
+      if (keys.has("KeyW")) motion.add(forward);
+      if (keys.has("KeyS")) motion.sub(forward);
+      if (keys.has("KeyD")) motion.add(right);
+      if (keys.has("KeyA")) motion.sub(right);
+      if (motion.lengthSq() > 0) {
+        motion.normalize().multiplyScalar((state.aim ? 4.3 : 8) * dt);
+        const pose = poses[local];
+        if (canMove(pose.x + motion.x, pose.z)) pose.x += motion.x;
+        if (canMove(pose.x, pose.z + motion.z)) pose.z += motion.z;
+        updateAvatar(local);
+        camera.position.set(pose.x, sideHeight(map, local) + 1.62, pose.z);
+      }
+    };
+    const updateDistance = () => {
+      camera.getWorldDirection(direction);
+      raycaster.set(camera.position, direction);
+      raycaster.far = 1100;
+      const hits = raycaster.intersectObjects([...avatars[enemy].parts, ...coverMeshes], false);
+      if (hits[0]) lastDistance = Math.round(hits[0].distance);
+      setHud((current) => ({ ...current, distance: lastDistance, aimed: state.aim }));
+    };
+    const render = (now: number) => {
+      if (disposed) return;
+      const dt = Math.min((now - lastFrame) / 1000, 0.05);
+      lastFrame = now;
+      updateMovement(dt);
+      const sway = state.aim ? (state.steady ? 0.00025 : 0.0012) : 0;
+      camera.rotation.y = yaw + Math.sin(now * 0.0015) * sway;
+      camera.rotation.x = pitch + Math.cos(now * 0.0012) * sway;
+      camera.fov = state.aim ? WEAPONS[guns[local]].scopeFov : 70;
+      camera.updateProjectionMatrix();
+      stepBullets(dt);
+      state.poseAccum += dt;
+      if (state.poseAccum >= 0.05) {
+        state.poseAccum = 0;
+        send({ type: "pose", pose: [poses[local].x, poses[local].z, yaw] });
+        if (state.aim) updateDistance();
+      }
+      if (isHost && state.running) {
+        state.timeAccum += dt;
+        if (state.timeAccum >= 1) {
+          state.timeAccum -= 1;
+          state.seconds--;
+          setHud((current) => ({ ...current, seconds: state.seconds }));
+          send({ type: "time", seconds: state.seconds });
+          if (state.seconds <= 0) endRound(state.hp[0] === state.hp[1] ? null : state.hp[0] > state.hp[1] ? 0 : 1);
+        }
+      }
+      renderer.render(scene, camera);
+      frame = requestAnimationFrame(render);
+    };
+    frame = requestAnimationFrame(render);
+
+    const onResize = () => {
+      const width = mount.clientWidth;
+      const height = mount.clientHeight;
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      renderer.setSize(width, height, false);
+    };
+    onResize();
+    const resizeObserver = new ResizeObserver(onResize);
+    resizeObserver.observe(mount);
+    const onPointerLock = () => setLocked(document.pointerLockElement === renderer.domElement || fallbackLook);
+    const onMouseMove = (event: MouseEvent) => {
+      if (document.pointerLockElement !== renderer.domElement && !(fallbackLook && event.target === renderer.domElement)) return;
+      yaw -= event.movementX * (state.aim ? 0.00035 : 0.0018);
+      pitch = THREE.MathUtils.clamp(pitch - event.movementY * (state.aim ? 0.00035 : 0.0018), -0.58, 0.58);
+      poses[local].yaw = yaw;
+      updateAvatar(local);
+    };
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.target !== renderer.domElement) return;
+      if (document.pointerLockElement !== renderer.domElement && !fallbackLook) {
+        void renderer.domElement.requestPointerLock().catch(() => {
+          fallbackLook = true;
+          setLocked(true);
+        });
+        return;
+      }
+      if (event.button === 2) { state.aim = !state.aim; updateHud(); }
+      if (event.button === 0) shoot();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      keys.add(event.code);
+      if (event.code === "ShiftLeft" || event.code === "ShiftRight") state.steady = true;
+      if (event.code === "Escape" && fallbackLook) { fallbackLook = false; setLocked(false); }
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      keys.delete(event.code);
+      if (event.code === "ShiftLeft" || event.code === "ShiftRight") state.steady = false;
+    };
+    const onContext = (event: MouseEvent) => event.preventDefault();
+    document.addEventListener("pointerlockchange", onPointerLock);
+    document.addEventListener("mousemove", onMouseMove);
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keyup", onKeyUp);
+    renderer.domElement.addEventListener("contextmenu", onContext);
+    resetRound(initial.round, initial.wind, initial.scores);
+
+    return () => {
+      disposed = true;
+      register(null);
+      cancelAnimationFrame(frame);
+      clearTimeout(state.noticeTimer);
+      resizeObserver.disconnect();
+      if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
+      document.removeEventListener("pointerlockchange", onPointerLock);
+      document.removeEventListener("mousemove", onMouseMove);
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keyup", onKeyUp);
+      renderer.domElement.removeEventListener("contextmenu", onContext);
+      clearBullets();
+      scene.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          object.geometry.dispose();
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          materials.forEach((material) => material.dispose());
+        }
+      });
+      renderer.dispose();
+      mount.removeChild(renderer.domElement);
+    };
+  }, [initial, role, send, register]);
+
+  const local = role === "host" ? 0 : 1;
+  const enemy = 1 - local;
+  const windRight = hud.wind * (local === 0 ? 1 : -1);
+  const milStep = 3 * 0.001 / (WEAPONS[initial.weapons[local]].scopeFov * Math.PI / 180) * 100;
+  const mins = Math.floor(Math.max(0, hud.seconds) / 60);
+  const secs = String(Math.max(0, hud.seconds) % 60).padStart(2, "0");
+
+  return (
+    <main className="game-shell">
+      <div className="game-canvas" ref={mountRef} />
+      <div className="game-topbar">
+        <div className="game-brand">◎ UZAK ATIŞ <span>{MAPS[initial.map].name}</span></div>
+        <div className="game-score">{initial.names[0]} <strong>{hud.scores[0]} : {hud.scores[1]}</strong> {initial.names[1]}</div>
+        <div className="game-timer">{mins}:{secs} <span>· {hud.round}. TUR</span></div>
+      </div>
+      <div className="health-panels">
+        <div className="health-panel"><span>CAN</span><strong>{hud.hp[local]}</strong><div className="health-track"><i style={{ width: `${hud.hp[local]}%` }} /></div></div>
+        <div className="enemy-health"><span>{initial.names[enemy]}</span><div className="health-track"><i style={{ width: `${hud.hp[enemy]}%` }} /></div></div>
+      </div>
+      {hud.aimed ? (
+        <div className="scope-ui" aria-hidden="true">
+          <div className="scope-frame"><div className="scope-crosshair"><span className="scope-h" /><span className="scope-v" /><span className="scope-center" />{[1, 2, 3, 4, 5].map((n) => <span key={n} className="scope-tick" style={{ top: `calc(50% + ${n * milStep}%)` }} />)}{[-3, -2, -1, 1, 2, 3].map((n) => <span key={n} className="scope-tick-horizontal" style={{ left: `calc(50% + ${n * milStep}%)` }} />)}</div></div>
+          <div className="scope-info"><span>MESAFE <strong>{hud.distance ? `${hud.distance} m` : "—"}</strong></span><span>RÜZGÂR <strong>{windRight > 0 ? "→" : "←"} {Math.abs(hud.wind).toFixed(1)} m/sn</strong></span></div>
+        </div>
+      ) : <div className="plain-crosshair" aria-hidden="true">·</div>}
+      <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toUpperCase()} <span>300 m sıfırlama</span></div><div>WASD hareket · sağ tık dürbün aç/kapat · sol tık ateş · Shift nefes tut</div></div>
+      {hud.notice && <div className="hit-notice" role="status">{hud.notice}</div>}
+      {hud.overlay && <div className="round-overlay">{hud.overlay}</div>}
+      {hud.finished && role === "host" && <button className="rematch-button" onClick={() => rematchRef.current()}>Yeni maç</button>}
+      {hud.finished && role === "guest" && <div className="rematch-wait">Yeni maç için oda sahibi bekleniyor</div>}
+      {!locked && <div className="lock-overlay"><div><strong>Oyuna dönmek için ekrana tıkla</strong><span>Fare hareketiyle bak · ESC ile fareyi serbest bırak</span><button onClick={onLeave}>Odadan çık</button></div></div>}
+    </main>
+  );
+}

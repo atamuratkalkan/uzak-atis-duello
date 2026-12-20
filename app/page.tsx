@@ -1,0 +1,258 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { DuelGame } from "../components/duel-game";
+import { GameMessage, MAPS, MapId, WEAPONS, WeaponId } from "../lib/duel-config";
+
+type Room = { code: string; token: string; role: "host" | "guest" };
+export type Match = { map: MapId; wind: number; round: number; scores: [number, number]; weapons: [WeaponId, WeaponId]; names: [string, string] };
+type RoomApiResult = Room & { error?: string; joined?: boolean; offer?: string; answer?: string };
+
+async function roomApi(payload: Record<string, unknown>) {
+  const response = await fetch("/api/room", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const result = await response.json() as RoomApiResult;
+  if (!response.ok) throw new Error(result.error || "Bağlantı kurulamadı.");
+  return result;
+}
+
+function waitForIce(peer: RTCPeerConnection) {
+  if (peer.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      peer.removeEventListener("icegatheringstatechange", check);
+      clearTimeout(timeout);
+      resolve();
+    };
+    const check = () => { if (peer.iceGatheringState === "complete") done(); };
+    const timeout = setTimeout(done, 8000);
+    peer.addEventListener("icegatheringstatechange", check);
+  });
+}
+
+function randomWind(map: MapId) {
+  const [min, max] = MAPS[map].wind;
+  const value = min + Math.random() * (max - min);
+  return Math.round(value * 10) / 10 * (Math.random() < 0.5 ? -1 : 1);
+}
+
+export default function Home() {
+  const [inviteCode, setInviteCode] = useState("");
+  const [room, setRoom] = useState<Room | null>(null);
+  const [name, setName] = useState("Oyuncu");
+  const [weapon, setWeapon] = useState<WeaponId>("balanced");
+  const [map, setMap] = useState<MapId>("canyon");
+  const [remoteName, setRemoteName] = useState("Arkadaş");
+  const [remoteWeapon, setRemoteWeapon] = useState<WeaponId>("balanced");
+  const [connected, setConnected] = useState(false);
+  const [status, setStatus] = useState("");
+  const [match, setMatch] = useState<Match | null>(null);
+  const channelRef = useRef<RTCDataChannel | null>(null);
+  const gameHandlerRef = useRef<((message: GameMessage) => void) | null>(null);
+  const nameRef = useRef(name);
+  const weaponRef = useRef(weapon);
+  const mapRef = useRef(map);
+  nameRef.current = name;
+  weaponRef.current = weapon;
+  mapRef.current = map;
+
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get("oda");
+    if (code) setInviteCode(code.toUpperCase());
+    const saved = sessionStorage.getItem("duel-room");
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved) as Room;
+        if (parsed.code === code) setRoom(parsed);
+      } catch { /* no saved room */ }
+    }
+  }, []);
+
+  const send = useCallback((message: GameMessage) => {
+    if (channelRef.current?.readyState === "open") {
+      channelRef.current.send(JSON.stringify(message));
+    }
+  }, []);
+  const registerGame = useCallback((handler: ((message: GameMessage) => void) | null) => {
+    gameHandlerRef.current = handler;
+  }, []);
+
+  useEffect(() => {
+    if (!room) return;
+    let closed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let working = false;
+    let offered = false;
+    let answered = false;
+    const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+
+    const setupChannel = (channel: RTCDataChannel) => {
+      channelRef.current = channel;
+      channel.onopen = () => {
+        if (closed) return;
+        setConnected(true);
+        setStatus("Arkadaşın bağlandı. Düelloya hazırsınız.");
+        channel.send(JSON.stringify({ type: "hello", name: nameRef.current, weapon: weaponRef.current }));
+        if (room.role === "host") channel.send(JSON.stringify({ type: "map", map: mapRef.current }));
+      };
+      channel.onclose = () => {
+        if (!closed) {
+          setConnected(false);
+          setMatch(null);
+          setStatus("Bağlantı koptu. Yeni oda bağlantısıyla tekrar deneyin.");
+        }
+      };
+      channel.onmessage = (event) => {
+        let message: GameMessage;
+        try { message = JSON.parse(event.data) as GameMessage; } catch { return; }
+        if (message.type === "hello" || message.type === "loadout") {
+          if (typeof message.name === "string") setRemoteName(message.name.slice(0, 24));
+          if (typeof message.weapon === "string" && message.weapon in WEAPONS) setRemoteWeapon(message.weapon as WeaponId);
+        } else if (message.type === "map" && room.role === "guest" && typeof message.map === "string" && message.map in MAPS) {
+          setMap(message.map as MapId);
+        } else if (message.type === "start") {
+          setMatch(message.match as Match);
+        } else {
+          gameHandlerRef.current?.(message);
+        }
+      };
+    };
+
+    peer.ondatachannel = (event) => setupChannel(event.channel);
+    peer.onconnectionstatechange = () => {
+      if (peer.connectionState === "failed" && !closed) {
+        setConnected(false);
+        setMatch(null);
+        setStatus("Doğrudan bağlantı kurulamadı. Yeni oda açıp tekrar deneyin.");
+      }
+    };
+
+    async function poll() {
+      if (closed || working || channelRef.current?.readyState === "open") return;
+      working = true;
+      try {
+        const result = await roomApi({ action: "poll", code: room!.code, token: room!.token });
+        if (closed) return;
+        if (room!.role === "host") {
+          if (!result.joined) setStatus("Davet bağlantısını arkadaşına gönder. Bekleniyor…");
+          if (result.joined && !offered) {
+            offered = true;
+            setStatus("Arkadaşın bulundu. Bağlantı hazırlanıyor…");
+            setupChannel(peer.createDataChannel("duel"));
+            await peer.setLocalDescription(await peer.createOffer());
+            await waitForIce(peer);
+            await roomApi({ action: "offer", code: room!.code, token: room!.token, sdp: JSON.stringify(peer.localDescription) });
+          }
+          if (result.answer && offered && !peer.remoteDescription) {
+            await peer.setRemoteDescription(JSON.parse(result.answer));
+          }
+        } else {
+          if (!result.offer) setStatus("Oda sahibinin bağlantısı bekleniyor…");
+          if (result.offer && !answered) {
+            answered = true;
+            setStatus("Bağlantı hazırlanıyor…");
+            await peer.setRemoteDescription(JSON.parse(result.offer));
+            await peer.setLocalDescription(await peer.createAnswer());
+            await waitForIce(peer);
+            await roomApi({ action: "answer", code: room!.code, token: room!.token, sdp: JSON.stringify(peer.localDescription) });
+          }
+        }
+      } catch (error) {
+        if (!closed) setStatus(error instanceof Error ? error.message : "Oda bağlantı hatası.");
+      } finally {
+        working = false;
+        if (!closed) timer = setTimeout(poll, 1100);
+      }
+    }
+
+    setStatus(room.role === "host" ? "Arkadaş bekleniyor…" : "Odaya bağlanılıyor…");
+    void poll();
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+      channelRef.current = null;
+      peer.close();
+    };
+  }, [room?.code, room?.token, room?.role]);
+
+  useEffect(() => { send({ type: "loadout", name, weapon }); }, [name, weapon, send]);
+  useEffect(() => { if (room?.role === "host") send({ type: "map", map }); }, [map, room?.role, send]);
+
+  async function createRoom() {
+    try {
+      setStatus("Oda açılıyor…");
+      const next = await roomApi({ action: "create" }) as Room;
+      sessionStorage.setItem("duel-room", JSON.stringify(next));
+      history.replaceState(null, "", `/?oda=${next.code}`);
+      setRoom(next);
+    } catch (error) { setStatus(error instanceof Error ? error.message : "Oda açılamadı."); }
+  }
+
+  async function joinRoom() {
+    try {
+      setStatus("Odaya giriliyor…");
+      const code = inviteCode.trim().toUpperCase();
+      const saved = sessionStorage.getItem("duel-room");
+      const prior = saved ? JSON.parse(saved) as Room : null;
+      const next = await roomApi({ action: "join", code, token: prior?.code === code ? prior.token : undefined }) as Room;
+      sessionStorage.setItem("duel-room", JSON.stringify(next));
+      history.replaceState(null, "", `/?oda=${next.code}`);
+      setRoom(next);
+    } catch (error) { setStatus(error instanceof Error ? error.message : "Odaya girilemedi."); }
+  }
+
+  function startMatch() {
+    if (!room || room.role !== "host" || !connected) return;
+    const next: Match = {
+      map, wind: randomWind(map), round: 1, scores: [0, 0],
+      weapons: [weapon, remoteWeapon], names: [name, remoteName],
+    };
+    setMatch(next);
+    send({ type: "start", match: next });
+  }
+
+  function leave() {
+    sessionStorage.removeItem("duel-room");
+    location.href = "/";
+  }
+
+  if (match && room) {
+    return <DuelGame initial={match} role={room.role} send={send} register={registerGame} onLeave={leave} />;
+  }
+
+  return (
+    <main className="lobby-shell">
+      <div className="lobby-backdrop" />
+      <section className="lobby-card">
+        <div className="brand"><span className="brand-mark">◎</span> UZAK ATIŞ <span className="brand-tag">1V1 DÜELLO</span></div>
+        <h1>Mesafeyi oku.<br />Rüzgârı hisset.<br /><em>Atışını yap.</em></h1>
+        <p className="intro">İki arkadaş, üç harita, üç tüfek. Gerçek uçuş süresi, düşüş ve rüzgâr. Hesap açmadan özel oda bağlantısıyla oynayın.</p>
+        {!room ? (
+          <div className="join-box">
+            <button className="primary-button" onClick={createRoom}>Oda kur</button>
+            <div className="join-row"><input aria-label="Oda kodu" placeholder="Oda kodu" value={inviteCode} maxLength={8} onChange={(event) => setInviteCode(event.target.value.toUpperCase())} onKeyDown={(event) => { if (event.key === "Enter") void joinRoom(); }} /><button onClick={joinRoom} disabled={inviteCode.length < 8}>Odaya gir</button></div>
+          </div>
+        ) : (
+          <div className="room-box">
+            <div className="room-code"><span>ODA KODU</span><strong>{room.code}</strong></div>
+            <button onClick={() => { void navigator.clipboard.writeText(location.href); setStatus("Davet bağlantısı kopyalandı."); }}>Bağlantıyı kopyala</button>
+            <p>{connected ? `${remoteName} bağlandı` : status}</p>
+            {!connected && (status.includes("kurulamadı") || status.includes("koptu")) && <button onClick={room.role === "host" ? createRoom : leave}>{room.role === "host" ? "Yeni oda aç" : "Ana menüye dön"}</button>}
+          </div>
+        )}
+        <div className="setup-grid">
+          <label>İsmin<input value={name} maxLength={24} onChange={(event) => setName(event.target.value)} /></label>
+          <label>Tüfek<select value={weapon} onChange={(event) => setWeapon(event.target.value as WeaponId)}>{Object.entries(WEAPONS).map(([id, item]) => <option key={id} value={id}>{item.name} — {item.description}</option>)}</select></label>
+          <label>Harita<select value={map} disabled={room?.role === "guest"} onChange={(event) => setMap(event.target.value as MapId)}>{Object.entries(MAPS).map(([id, item]) => <option key={id} value={id}>{item.name} — {item.description}</option>)}</select></label>
+        </div>
+        {room?.role === "host" && <button className="primary-button start-button" onClick={startMatch} disabled={!connected}>Düelloyu başlat</button>}
+        {room?.role === "guest" && connected && <p className="waiting-note">Oda sahibi düelloyu başlatacak.</p>}
+        {status && !room && <p className="status-note" role="status">{status}</p>}
+        <p className="controls-note">Masaüstü tarayıcı için: WASD hareket · fare bakış · sağ tık dürbün aç/kapat · sol tık ateş · Shift nefes tut</p>
+      </section>
+    </main>
+  );
+}
