@@ -17,7 +17,9 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 
 ## Kontroller
 
-WASD hareket, fareyle bakış, sağ tıkla dürbün aç/kapat, sol tıkla ateş, Shift ile nefes tut.
+WASD ile hareket et, fareyle bak, sağ tıkla dürbünü aç veya kapat, sol tıkla ateş et.
+
+Dürbündeyken Space’e basılı tutarak nişanını en fazla 5 saniye sabitle. Son saniyede hafif bir titreme başlar. Tuşu bıraktığında veya süre dolduğunda nişan kısa süre sallanır. Nefesini ne kadar uzun tutarsan toparlanman o kadar uzun sürer (en fazla 4 saniye). Gösterge dolduğunda yeniden Space’e bas.
 
 ## Teknik yapı
 

@@ -251,7 +251,7 @@ export default function Home() {
         {room?.role === "host" && <button className="primary-button start-button" onClick={startMatch} disabled={!connected}>Düelloyu başlat</button>}
         {room?.role === "guest" && connected && <p className="waiting-note">Oda sahibi düelloyu başlatacak.</p>}
         {status && !room && <p className="status-note" role="status">{status}</p>}
-        <p className="controls-note">Masaüstü tarayıcı için: WASD hareket · fare bakış · sağ tık dürbün aç/kapat · sol tık ateş · Shift nefes tut</p>
+        <p className="controls-note">WASD hareket · fare bakış · sağ tık dürbün · sol tık ateş · Dürbünde nefes tutmak için Space’e basılı tut (5 sn).</p>
       </section>
     </main>
   );

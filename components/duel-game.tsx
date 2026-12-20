@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Match } from "../app/page";
+import { Breath } from "../lib/breath";
 import { GameMessage, MAPS, MapId, WEAPONS, WeaponId, Zone } from "../lib/duel-config";
 
 type Props = {
@@ -53,6 +54,7 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
     wind: initial.wind, distance: 0, aimed: false, notice: "", overlay: "Düello başlıyor", running: true, finished: false,
   });
   const [locked, setLocked] = useState(false);
+  const [breathing, setBreathing] = useState(() => new Breath().sample(0));
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -80,7 +82,6 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
       timeAccum: 0,
       poseAccum: 0,
       aim: false,
-      steady: false,
       noticeTimer: 0 as ReturnType<typeof setTimeout> | number,
     };
     let yaw = local === 0 ? 0 : Math.PI;
@@ -90,6 +91,7 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
     let frame = 0;
     let lastFrame = performance.now();
     const keys = new Set<string>();
+    let breath = new Breath();
     const bullets: Bullet[] = [];
     const coverMeshes: THREE.Object3D[] = [];
     const coverBoxes: { x: number; z: number; w: number; d: number }[] = [];
@@ -180,7 +182,7 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
         round: state.round,
         seconds: state.seconds,
         wind: state.wind,
-        distance: extra.distance ?? 0,
+        distance: extra.distance ?? lastDistance,
         aimed: state.aim,
         notice: extra.notice ?? "",
         overlay: extra.overlay ?? "",
@@ -208,6 +210,9 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
       bullets.length = 0;
     };
     const resetRound = (round: number, wind: number, scores: [number, number]) => {
+      breath = new Breath();
+      setBreathing(breath.sample(performance.now()));
+      keys.clear();
       state.hp = [100, 100];
       state.scores = [...scores] as [number, number];
       state.round = round;
@@ -428,9 +433,9 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
       const dt = Math.min((now - lastFrame) / 1000, 0.05);
       lastFrame = now;
       updateMovement(dt);
-      const sway = state.aim ? (state.steady ? 0.00025 : 0.0012) : 0;
-      camera.rotation.y = yaw + Math.sin(now * 0.0015) * sway;
-      camera.rotation.x = pitch + Math.cos(now * 0.0012) * sway;
+      const offset = state.aim && state.running ? breath.sample(now) : null;
+      camera.rotation.y = yaw + (offset?.x ?? 0);
+      camera.rotation.x = pitch + (offset?.y ?? 0);
       camera.fov = state.aim ? WEAPONS[guns[local]].scopeFov : 70;
       camera.updateProjectionMatrix();
       stepBullets(dt);
@@ -438,7 +443,10 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
       if (state.poseAccum >= 0.05) {
         state.poseAccum = 0;
         send({ type: "pose", pose: [poses[local].x, poses[local].z, yaw] });
-        if (state.aim) updateDistance();
+        if (offset) {
+          updateDistance();
+          setBreathing(offset);
+        }
       }
       if (isHost && state.running) {
         state.timeAccum += dt;
@@ -465,7 +473,15 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
     onResize();
     const resizeObserver = new ResizeObserver(onResize);
     resizeObserver.observe(mount);
-    const onPointerLock = () => setLocked(document.pointerLockElement === renderer.domElement || fallbackLook);
+    const hasControl = () => document.pointerLockElement === renderer.domElement || fallbackLook;
+    const clearInput = () => {
+      keys.clear();
+      breath.release(performance.now());
+    };
+    const onPointerLock = () => {
+      if (!hasControl()) clearInput();
+      setLocked(hasControl());
+    };
     const onMouseMove = (event: MouseEvent) => {
       if (document.pointerLockElement !== renderer.domElement && !(fallbackLook && event.target === renderer.domElement)) return;
       yaw -= event.movementX * (state.aim ? 0.00035 : 0.0018);
@@ -482,17 +498,29 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
         });
         return;
       }
-      if (event.button === 2) { state.aim = !state.aim; updateHud(); }
+      if (event.button === 2 && state.running) {
+        state.aim = !state.aim;
+        const now = performance.now();
+        if (!state.aim) breath.release(now);
+        else if (keys.has("Space")) breath.hold(now);
+        setBreathing(breath.sample(now));
+        updateHud();
+      }
       if (event.button === 0) shoot();
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code === "Escape" && fallbackLook) { fallbackLook = false; onPointerLock(); }
+      if (!hasControl() || !state.running || event.target instanceof HTMLButtonElement) return;
+      if (event.code === "Space") {
+        event.preventDefault();
+        if (event.repeat || keys.has("Space")) return;
+        if (state.aim) breath.hold(performance.now());
+      }
       keys.add(event.code);
-      if (event.code === "ShiftLeft" || event.code === "ShiftRight") state.steady = true;
-      if (event.code === "Escape" && fallbackLook) { fallbackLook = false; setLocked(false); }
     };
     const onKeyUp = (event: KeyboardEvent) => {
       keys.delete(event.code);
-      if (event.code === "ShiftLeft" || event.code === "ShiftRight") state.steady = false;
+      if (event.code === "Space") breath.release(performance.now());
     };
     const onContext = (event: MouseEvent) => event.preventDefault();
     document.addEventListener("pointerlockchange", onPointerLock);
@@ -500,6 +528,7 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
     document.addEventListener("mousedown", onMouseDown);
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", clearInput);
     renderer.domElement.addEventListener("contextmenu", onContext);
     resetRound(initial.round, initial.wind, initial.scores);
 
@@ -515,6 +544,7 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
       document.removeEventListener("mousedown", onMouseDown);
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", clearInput);
       renderer.domElement.removeEventListener("contextmenu", onContext);
       clearBullets();
       scene.traverse((object) => {
@@ -551,10 +581,15 @@ export function DuelGame({ initial, role, send, register, onLeave }: Props) {
       {hud.aimed ? (
         <div className="scope-ui" aria-hidden="true">
           <div className="scope-frame"><div className="scope-crosshair"><span className="scope-h" /><span className="scope-v" /><span className="scope-center" />{[1, 2, 3, 4, 5].map((n) => <span key={n} className="scope-tick" style={{ top: `calc(50% + ${n * milStep}%)` }} />)}{[-3, -2, -1, 1, 2, 3].map((n) => <span key={n} className="scope-tick-horizontal" style={{ left: `calc(50% + ${n * milStep}%)` }} />)}</div></div>
+          {hud.running && <div className="breath-meter" data-phase={breathing.phase}>
+            <span>{breathing.phase === "ready" ? "Space · Nefes tut" : breathing.phase === "hold" ? "Nefes" : "Toparlanma"}</span>
+            {breathing.phase !== "ready" && <b>{(Math.ceil(breathing.remaining / 100) / 10).toFixed(1).replace(".", ",")} sn</b>}
+            <div><i style={{ transform: `scaleX(${breathing.fraction})` }} /></div>
+          </div>}
           <div className="scope-info"><span>MESAFE <strong>{hud.distance ? `${hud.distance} m` : "—"}</strong></span><span>RÜZGÂR <strong>{windRight > 0 ? "→" : "←"} {Math.abs(hud.wind).toFixed(1)} m/sn</strong></span></div>
         </div>
       ) : <div className="plain-crosshair" aria-hidden="true">·</div>}
-      <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toUpperCase()} <span>300 m sıfırlama</span></div><div>WASD hareket · sağ tık dürbün aç/kapat · sol tık ateş · Shift nefes tut</div></div>
+      <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toUpperCase()} <span>300 m sıfırlama</span></div><div>WASD hareket · sağ tık dürbün · sol tık ateş · Space nefes tut</div></div>
       {hud.notice && <div className="hit-notice" role="status">{hud.notice}</div>}
       {hud.overlay && <div className="round-overlay">{hud.overlay}</div>}
       {hud.finished && role === "host" && <button className="rematch-button" onClick={() => rematchRef.current()}>Yeni maç</button>}
