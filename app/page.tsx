@@ -60,12 +60,14 @@ export default function Home() {
   const nameRef = useRef(name);
   const weaponRef = useRef(weapon);
   const mapRef = useRef(map);
+  const roomRequest = useRef(0);
   nameRef.current = name;
   weaponRef.current = weapon;
   mapRef.current = map;
 
   useEffect(() => {
-    const code = new URLSearchParams(window.location.search).get("oda");
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("mod") === "tek" ? null : params.get("oda");
     if (code) { setInviteCode(code.toUpperCase()); setSolo(false); }
     setSound(localStorage.getItem("duel-sound") !== "off");
     const saved = sessionStorage.getItem("duel-room");
@@ -112,6 +114,7 @@ export default function Home() {
         }
       };
       channel.onmessage = (event) => {
+        if (closed) return;
         let message: GameMessage;
         try { message = JSON.parse(event.data) as GameMessage; } catch { return; }
         if (message.type === "hello" || message.type === "loadout") {
@@ -188,26 +191,41 @@ export default function Home() {
   useEffect(() => { if (room?.role === "host") send({ type: "map", map }); }, [map, room?.role, send]);
 
   async function createRoom() {
+    const request = ++roomRequest.current;
     try {
       setStatus("Oda açılıyor…");
       const next = await roomApi({ action: "create" }) as Room;
+      if (request !== roomRequest.current) return;
       sessionStorage.setItem("duel-room", JSON.stringify(next));
       history.replaceState(null, "", `/?oda=${next.code}`);
       setRoom(next);
-    } catch (error) { setStatus(error instanceof Error ? error.message : "Oda açılamadı."); }
+    } catch (error) { if (request === roomRequest.current) setStatus(error instanceof Error ? error.message : "Oda açılamadı."); }
   }
 
   async function joinRoom() {
+    const request = ++roomRequest.current;
     try {
       setStatus("Odaya giriliyor…");
       const code = inviteCode.trim().toUpperCase();
       const saved = sessionStorage.getItem("duel-room");
       const prior = saved ? JSON.parse(saved) as Room : null;
       const next = await roomApi({ action: "join", code, token: prior?.code === code ? prior.token : undefined }) as Room;
+      if (request !== roomRequest.current) return;
       sessionStorage.setItem("duel-room", JSON.stringify(next));
       history.replaceState(null, "", `/?oda=${next.code}`);
       setRoom(next);
-    } catch (error) { setStatus(error instanceof Error ? error.message : "Odaya girilemedi."); }
+    } catch (error) { if (request === roomRequest.current) setStatus(error instanceof Error ? error.message : "Odaya girilemedi."); }
+  }
+
+  function selectSolo() {
+    roomRequest.current++;
+    if (room) sessionStorage.removeItem("duel-room");
+    history.replaceState(null, "", "/?mod=tek");
+    setRoom(null);
+    setConnected(false);
+    setInviteCode("");
+    setStatus("");
+    setSolo(true);
   }
 
   function startMatch() {
@@ -240,10 +258,10 @@ export default function Home() {
         <header className="title-row"><h1><Crosshair aria-hidden="true"/> UZAK <em>ATIŞ</em></h1>
           <button className="sound-switch" aria-pressed={sound} onClick={toggleSound}>{sound ? <Volume2/> : <VolumeX/>} Ses {sound ? "açık" : "kapalı"}</button>
         </header>
-        {!room && <div className="modes">
-          <button aria-pressed={solo} onClick={()=>{setSolo(true);setStatus("");}}><UserRound/>Tek kişilik</button>
-          <button aria-pressed={!solo} onClick={()=>setSolo(false)}><UsersRound/>Arkadaşla oyna</button>
-        </div>}
+        <div className="modes">
+          <button aria-pressed={!room && solo} onClick={selectSolo}><UserRound/>{room ? "Tek kişilik · Odadan çık" : "Tek kişilik"}</button>
+          <button aria-pressed={!!room || !solo} onClick={()=>{if (solo) history.replaceState(null, "", "/"); setSolo(false);}}><UsersRound/>Arkadaşla oyna</button>
+        </div>
         <div className="setup-grid">
           <label>İsmin<input value={name} maxLength={24} onChange={(event) => setName(event.target.value)} /></label>
           <label>Harita<select value={map} disabled={room?.role === "guest"} onChange={(event) => setMap(event.target.value as MapId)}>{Object.entries(MAPS).map(([id, item]) => <option key={id} value={id}>{item.name} · {item.description.split(" · ")[0]}</option>)}</select></label>
@@ -254,7 +272,7 @@ export default function Home() {
           <p className="mode-hint">Avcıya karşı oyna. Namlusunun parlamasını izle, atış sesini dinle. 3 tur kazanan maçı alır.</p>
           <button className="primary-button solo-start" onClick={() => setMatch({
             map, wind: randomWind(map), round: 1, scores: [0,0], weapons: [weapon,"balanced"], names: [name.trim() || "Oyuncu","Avcı"],
-          })}><Play size={17} fill="currentColor"/> Avcı modunu başlat</button>
+          })}><Play size={17} fill="currentColor"/> Tek kişilik oyna</button>
         </> : !room ? (
           <div className="join-box">
             <button className="primary-button" onClick={createRoom}>Oda kur</button>
@@ -272,7 +290,7 @@ export default function Home() {
         {room?.role === "host" && <button className="primary-button start-button" onClick={startMatch} disabled={!connected}>Düelloyu başlat</button>}
         {room?.role === "guest" && connected && <p className="waiting-note">Oda sahibi düelloyu başlatacak.</p>}
         {status && !room && <p className="status-note" role="status">{status}</p>}
-        <p className="controls-note"><kbd>WASD</kbd> Hareket <kbd>Sağ tık</kbd> Dürbün <kbd>Sol tık</kbd> Ateş <kbd>Space</kbd> Nefes tut <kbd>M</kbd> Ses</p>
+        <p className="controls-note"><span><kbd>WASD</kbd> Hareket</span><span><kbd>J</kbd> Zıpla</span><span><kbd>K</kbd> Çömel / yat / kalk</span><span><kbd>Sağ tık</kbd> Dürbün</span><span><kbd>Sol tık</kbd> Ateş</span><span><kbd>Space</kbd> Nefes tut</span><span><kbd>M</kbd> Ses</span></p>
       </section>
     </main>
   );

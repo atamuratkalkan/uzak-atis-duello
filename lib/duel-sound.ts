@@ -119,16 +119,22 @@ export class DuelSound {
     }
   }
 
-  tick(wind: number, moving: boolean, holding: boolean, scoped: boolean, map: MapId) {
+  land(map: MapId) {
+    this.cue(false,112,43,0.23,0.22);
+    this.cue(true,map === "industrial" ? 1650 : 740,160,0.35,0.24);
+    this.foot = (this.ctx?.currentTime ?? 0) + 0.25;
+  }
+
+  tick(wind: number, moving: boolean, holding: boolean, scoped: boolean, map: MapId, stance: number) {
     if (!this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
     this.wind.gain.setTargetAtTime(0.04 + Math.abs(wind)*0.012, now, 0.4);
     if (moving && now >= this.foot) {
-      this.foot = now + (scoped ? 0.46 : 0.32);
+      this.foot = now + (scoped ? 0.46 : 0.32) + stance * 0.12;
       this.left = !this.left;
       const pan = this.left ? -0.19 : 0.19;
-      this.cue(true, map === "industrial" ? 1700 : 840, 185, 0.28, 0.19, pan);
-      this.cue(false, 114, 57, 0.15, 0.12, pan);
+      this.cue(true, map === "industrial" ? 1700 : 840, 185, 0.28/(1+stance), stance === 2 ? 0.42 : 0.19, pan);
+      if (stance !== 2) this.cue(false, 114, 57, 0.15/(1+stance), 0.12, pan);
     }
     if (holding !== this.holding) {
       this.holding = holding;

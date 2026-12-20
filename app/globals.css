@@ -90,6 +90,7 @@ button:disabled{cursor:not-allowed;opacity:.45}
 .health-panel{width:190px}.enemy-health{width:150px}
 .health-panel span,.enemy-health span{font-size:12px;letter-spacing:.1em;color:#c6d7db}
 .health-panel strong{margin-left:8px;font-size:22px}
+.health-panel .stance{margin-top:7px;font-size:13px;font-weight:600;color:#a7e6dd}
 .health-track{height:6px;margin-top:8px;border-radius:9px;background:#40525a;overflow:hidden}
 .health-track i{display:block;height:100%;background:#e3bc7b;transition:width .25s}
 .enemy-health .health-track i{background:#7ed6df}
@@ -114,7 +115,7 @@ button:disabled{cursor:not-allowed;opacity:.45}
 .scope-ui~.game-bottom div:last-child{display:none}
 .game-bottom{position:absolute;z-index:7;bottom:0;left:0;right:0;display:flex;align-items:end;justify-content:space-between;gap:20px;padding:32px 24px 19px;background:linear-gradient(#07111a00,#07111ac4);pointer-events:none;font-size:13px;font-weight:700;letter-spacing:.08em}
 .game-bottom span{display:block;color:#beced2;margin-top:5px;font-size:12px;font-weight:400;letter-spacing:0}
-.game-bottom div:last-child{font-weight:400;color:#dae3e4;letter-spacing:0}
+.game-bottom div:last-child{font-weight:400;color:#dae3e4;letter-spacing:0;text-align:right;line-height:1.5;text-wrap:balance}
 .hit-notice{position:absolute;z-index:8;top:29%;left:50%;transform:translateX(-50%);padding:10px 17px;border-radius:7px;background:#07151ce0;color:#fff;font-size:16px;font-weight:700;pointer-events:none}
 .round-overlay{position:absolute;z-index:8;top:43%;left:50%;transform:translate(-50%,-50%);padding:18px 28px;border:1px solid #e4c28788;border-radius:12px;background:#07151ce8;color:#f6e1ad;font-size:27px;font-weight:800;text-align:center;white-space:nowrap;pointer-events:none}
 .rematch-button,.rematch-wait{position:absolute;z-index:11;left:50%;top:calc(43% + 52px);transform:translateX(-50%);padding:10px 18px;border:1px solid #e4c287;border-radius:8px;background:#e4c287;color:#14202a;font-size:16px;font-weight:800;white-space:nowrap}

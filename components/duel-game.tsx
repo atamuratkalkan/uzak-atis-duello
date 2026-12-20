@@ -6,6 +6,7 @@ import type { Match } from "../app/page";
 import { Breath } from "../lib/breath";
 import { Tracer, tracerTexture } from "../lib/tracer";
 import { DuelSound, type Surface } from "../lib/duel-sound";
+import { Movement, poseBody, SPEED, STANCES } from "../lib/posture";
 import { GameMessage, MAPS, MapId, WEAPONS, WeaponId, Zone } from "../lib/duel-config";
 
 type Props = {
@@ -66,6 +67,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     wind: initial.wind, distance: 0, aimed: false, notice: "", overlay: "Düello başlıyor", running: true, finished: false,
   });
   const [locked, setLocked] = useState(false);
+  const [stanceLabel, setStanceLabel] = useState<string>(STANCES[0]);
   const [breathing, setBreathing] = useState(() => new Breath().sample(0));
 
   useEffect(() => {
@@ -185,14 +187,17 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       { x: 0, z: distance, yaw: 0 },
       { x: 0, z: -distance, yaw: Math.PI },
     ];
+    const movement = [new Movement(), new Movement()];
     const updateAvatar = (player: number) => {
-      avatars[player].group.position.set(poses[player].x, sideHeight(map, player), poses[player].z);
+      const base = sideHeight(map, player) + movement[player].height;
+      const eye = poseBody(avatars[player].parts, movement[player].bend);
+      if (player === local) camera.position.set(poses[player].x,base+eye,poses[player].z);
+      avatars[player].group.position.set(poses[player].x, base, poses[player].z);
       avatars[player].group.rotation.y = poses[player].yaw;
       avatars[player].group.updateMatrixWorld(true);
     };
     updateAvatar(0);
     updateAvatar(1);
-    camera.position.set(0, sideHeight(map, local) + 1.62, poses[local].z);
     const raycaster = new THREE.Raycaster();
     let lastDistance = Math.round(2 * distance - hunterAdvance);
     const direction = new THREE.Vector3();
@@ -240,6 +245,9 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       breath = new Breath();
       setBreathing(breath.sample(performance.now()));
       keys.clear();
+      movement[0] = new Movement();
+      movement[1] = new Movement();
+      setStanceLabel(STANCES[0]);
       state.hp = [100, 100];
       state.scores = [...scores] as [number, number];
       state.round = round;
@@ -264,7 +272,6 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       pitch = startingPitch;
       updateAvatar(0);
       updateAvatar(1);
-      camera.position.set(0, sideHeight(map, local) + 1.62, poses[local].z);
       updateHud({ overlay: `${round}. tur` });
       setTimeout(() => { if (!disposed) setHud((current) => ({ ...current, overlay: "" })); }, 1400);
     };
@@ -408,9 +415,11 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
 
     const onMessage = (message: GameMessage) => {
       if (message.type === "pose" && Array.isArray(message.pose)) {
-        const [x, z, nextYaw] = message.pose as number[];
-        if ([x, z, nextYaw].every(Number.isFinite)) {
-          poses[enemy] = { x: THREE.MathUtils.clamp(x, -95, 95), z: THREE.MathUtils.clamp(z, -distance - 80, distance + 80), yaw: nextYaw };
+        const [x, z, nextYaw, bend = 0, elevation = 0] = message.pose as number[];
+        if ([x, z, nextYaw, bend, elevation].every(Number.isFinite)) {
+          movement[enemy].bend = THREE.MathUtils.clamp(bend,0,2);
+          movement[enemy].height = THREE.MathUtils.clamp(elevation,0,0.78);
+          poses[enemy] = { x: THREE.MathUtils.clamp(x, -103, 103), z: THREE.MathUtils.clamp(z, -distance - 80, distance + 80), yaw: nextYaw };
           updateAvatar(enemy);
         }
       } else if (message.type === "shoot" && isHost && Array.isArray(message.origin) && Array.isArray(message.aim)) {
@@ -459,7 +468,15 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       return !coverBoxes.some((cover) => Math.abs(x - cover.x) < cover.w / 2 + 0.55 && Math.abs(z - cover.z) < cover.d / 2 + 0.55);
     };
     const updateMovement = (dt: number) => {
-      if (!state.running || (document.pointerLockElement !== renderer.domElement && !fallbackLook)) return;
+      if (!state.running || dt <= 0) return;
+      const move = movement[local];
+      const changing = move.airborne || move.stance !== move.bend;
+      if (move.step(dt)) {
+        setStanceLabel(STANCES[move.stance]);
+        audio.land(map);
+      }
+      if (changing) updateAvatar(local);
+      if (!hasControl()) return;
       const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
       const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
       const motion = new THREE.Vector3();
@@ -468,12 +485,11 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       if (keys.has("KeyD")) motion.add(right);
       if (keys.has("KeyA")) motion.sub(right);
       if (motion.lengthSq() > 0) {
-        motion.normalize().multiplyScalar((state.aim ? 4.3 : 8) * dt);
+        motion.normalize().multiplyScalar((state.aim ? 4.3 : 8) * SPEED[move.stance] * dt);
         const pose = poses[local];
         if (canMove(pose.x + motion.x, pose.z)) pose.x += motion.x;
         if (canMove(pose.x, pose.z + motion.z)) pose.z += motion.z;
         updateAvatar(local);
-        camera.position.set(pose.x, sideHeight(map, local) + 1.62, pose.z);
       }
     };
     const updateHunter = (dt: number) => {
@@ -492,8 +508,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       updateAvatar(1);
       if (hunter.nextShot > 0 || Math.abs(move)>0.1) return;
       const origin = new THREE.Vector3(bot.x,sideHeight(map,1)+1.62,bot.z);
-      const aim = camera.position.clone().sub(origin);
-      aim.y -= 0.51;
+      const aim = avatars[local].parts[1].getWorldPosition(new THREE.Vector3()).sub(origin);
       const range = aim.length();
       raycaster.set(origin,aim.clone().normalize());
       raycaster.far = range;
@@ -526,15 +541,15 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       const paused = solo && (!hasControl() || document.hidden);
       const dt = paused ? 0 : Math.min((now - lastFrame) / 1000, 0.05);
       lastFrame = now;
-      if (solo && !paused && state.running) updateHunter(dt);
       const oldX = poses[local].x, oldZ = poses[local].z;
       updateMovement(dt);
+      if (solo && !paused && state.running) updateHunter(dt);
       const offset = state.aim && state.running ? breath.sample(now) : null;
       camera.rotation.y = yaw + (offset?.x ?? 0);
       camera.rotation.x = pitch + (offset?.y ?? 0);
       camera.fov = state.aim ? WEAPONS[guns[local]].scopeFov : 70;
       camera.updateProjectionMatrix();
-      if (state.running && hasControl() && !paused) audio.tick(state.wind,oldX !== poses[local].x || oldZ !== poses[local].z,offset?.phase === "hold",state.aim,map);
+      if (state.running && hasControl() && !paused) audio.tick(state.wind,!movement[local].airborne && (oldX !== poses[local].x || oldZ !== poses[local].z),offset?.phase === "hold",state.aim,map,movement[local].stance);
       if (!paused) stepBullets(dt);
       if (flashTime>0) {
         flashTime = Math.max(0,flashTime-dt);
@@ -545,7 +560,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       state.poseAccum += dt;
       if (state.poseAccum >= 0.05) {
         state.poseAccum = 0;
-        send({ type: "pose", pose: [poses[local].x, poses[local].z, yaw] });
+        send({ type: "pose", pose: [poses[local].x, poses[local].z, yaw, movement[local].bend, movement[local].height] });
         if (offset) {
           updateDistance();
           setBreathing(offset);
@@ -616,7 +631,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         state.aim = !state.aim;
         const now = performance.now();
         if (!state.aim) breath.release(now);
-        else if (keys.has("Space")) breath.hold(now);
+        else if (keys.has("Space") && !movement[local].airborne) breath.hold(now);
         setBreathing(breath.sample(now));
         updateHud();
       }
@@ -632,10 +647,24 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       }
       if (event.code === "Escape" && fallbackLook) { fallbackLook = false; onPointerLock(); }
       if (!hasControl() || !state.running || event.target instanceof HTMLButtonElement) return;
+      if (event.code === "KeyJ" || event.code === "KeyK") {
+        event.preventDefault();
+        const move = movement[local];
+        if (event.repeat || move.airborne) return;
+        if (event.code === "KeyJ") {
+          move.jump();
+          breath.release(performance.now());
+          setStanceLabel("Havada");
+        } else {
+          move.cycle();
+          setStanceLabel(STANCES[move.stance]);
+        }
+        return;
+      }
       if (event.code === "Space") {
         event.preventDefault();
         if (event.repeat || keys.has("Space")) return;
-        if (state.aim) breath.hold(performance.now());
+        if (state.aim && !movement[local].airborne) breath.hold(performance.now());
       }
       keys.add(event.code);
     };
@@ -704,7 +733,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         <div className="game-timer">{mins}:{secs} <span>· {hud.round}. TUR</span></div>
       </div>
       <div className="health-panels">
-        <div className="health-panel"><span>CAN</span><strong>{hud.hp[local]}</strong><div className="health-track"><i style={{ width: `${hud.hp[local]}%` }} /></div></div>
+        <div className="health-panel"><span>CAN</span><strong>{hud.hp[local]}</strong><div className="health-track"><i style={{ width: `${hud.hp[local]}%` }} /></div><div className="stance">{stanceLabel}</div></div>
         <div className="enemy-health"><span>{initial.names[enemy]}</span><div className="health-track"><i style={{ width: `${hud.hp[enemy]}%` }} /></div></div>
       </div>
       {hud.aimed ? (
@@ -718,7 +747,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
           <div className="scope-info"><span>MESAFE <strong>{hud.distance ? `${hud.distance} m` : "—"}</strong></span><span>RÜZGÂR <strong>{windRight > 0 ? "→" : "←"} {Math.abs(hud.wind).toFixed(1)} m/sn</strong></span></div>
         </div>
       ) : <div className="plain-crosshair" aria-hidden="true">·</div>}
-      <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toLocaleUpperCase("tr-TR")} <span>300 m sıfırlama</span></div><div>WASD hareket · sağ tık dürbün · sol tık ateş · Space nefes tut</div></div>
+      <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toLocaleUpperCase("tr-TR")} <span>300 m sıfırlama</span></div><div>WASD hareket · J zıpla · K çömel / yat / kalk · sağ tık dürbün · sol tık ateş · Space nefes tut</div></div>
       {hud.notice && <div className="hit-notice" role="status">{hud.notice}</div>}
       {hud.overlay && <div className="round-overlay">{hud.overlay}</div>}
       {hud.finished && role === "host" && <button className="rematch-button" onClick={() => rematchRef.current()}>Yeni maç</button>}

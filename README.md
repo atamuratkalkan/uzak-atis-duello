@@ -8,7 +8,7 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 
 ## Oynanış
 
-- **Tek kişilik** seçiliyken haritayı ve tüfeğini seç. **Avcı modunu başlat** düğmesine basıp oyun ekranına tıkla. Karşıdaki hareketli rakibi namlu parlamasından ve atış sesinden bul. Esc ile duraklatabilir veya ana menüye dönebilirsin.
+- **Tek kişilik** seçiliyken haritayı ve tüfeğini seç. **Tek kişilik oyna** düğmesine basıp oyun ekranına tıkla. Karşıdaki hareketli rakibi namlu parlamasından ve atış sesinden bul. Esc ile duraklatabilir veya ana menüye dönebilirsin. Oda ekranında **Tek kişilik · Odadan çık** ile tek kişilik menüye geçebilirsin.
 - **Arkadaşla oyna** bölümünde oda kurup bağlantıyı paylaş. Arkadaşın bağlandığında düelloyu başlat.
 - Kartlarda güç ve atış hızı 3 üzerinden gösterilir. Ağır en yüksek hasarı verir, Seri en sık ateş eder.
 - Üç harita: Kanyon, Dağ Geçidi, Sanayi Bölgesi.
@@ -21,6 +21,8 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 ## Kontroller
 
 WASD ile hareket et, fareyle bak, sağ tıkla dürbünü aç veya kapat, sol tıkla ateş et.
+
+J ile zıpla. K’ye bir kez basınca çömelirsin, ikinci basışta yüzüstü yatarsın, üçüncüde ayağa kalkarsın. Çömelince yavaşlarsın, yerde sürünürsün. Duruşunu can çubuğunun altında görebilirsin. Zıpladığında tuttuğun nefesi bırakırsın ve ayakta yere inersin.
 
 Sesleri menüden veya M tuşuyla açıp kapatabilirsin. Atış, yankı, mermi geçişi, çarpma, adım, rüzgâr, nefes ve kalp atışı efektleri Web Audio ile üretilir. Rakibin atış sesi mesafeye göre gecikir.
 
