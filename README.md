@@ -14,7 +14,7 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 - Üç harita: Kanyon, Dağ Geçidi, Sanayi Bölgesi.
 - Kanyon’da iki taraf da aynı kayalık araziye sahip. Kayaların sana bakan eğimli yüzünden yürüyerek yukarı çıkabilir, alçak taşların üstüne J ile zıplayabilirsin. Sırtlar ve vadi tabanı mermilerin yolunu keser.
 - Sanayi Bölgesi’nde başlangıç noktaları arası 360 metre. İki tarafta da altı ev var. Sarı kenarlı dış merdivenlerden yürüyerek çatıya çıkabilir, çatıdaki ve sokaktaki küçük kasaların arkasına sığınabilirsin.
-- Üç tüfek: Ağır, Dengeli, Seri. Her birinin atış aralığı, mermi hızı, hava direnci ve isabet bölgesi hasarı farklıdır.
+- Mermi çıkış hızı Ağır’da 1.500 m/s, Dengeli’de 1.000 m/s ve Seri’de 680 m/s. Seri en sık ateş eden tüfek, Ağır ise mermisi en hızlı ulaşan tüfek.
 - 100 can, 3 dakikalık turlar, 3 tur galibiyetine ulaşan oyuncu maçı kazanır.
 - Mermi uçuşu yerçekimi, karesel hava direnci ve rüzgârla güncellenir. Mermi yolunun her adımında nesnelerle kesişme kontrol edilir.
 - Kendi merminin izini sarı, rakibinkini açık mavi görürsün. Parlak uç merminin anlık konumunu, arkasında silinen çizgi son 0,32 saniyede izlediği yolu gösterir.

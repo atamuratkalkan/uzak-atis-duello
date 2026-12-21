@@ -56,7 +56,8 @@ button:disabled{cursor:not-allowed;opacity:.45}
 .bars i{height:6px;flex:1;background:#39505b;border-radius:1px}
 .bars .lit{background:#ffbf6b}
 .rating:nth-child(2) .lit{background:#78c4c3}
-.rating.optic{justify-content:space-between}
+.rating.optic,.rating.projectile-speed{justify-content:space-between}
+.projectile-speed strong{white-space:nowrap}
 .rating.optic strong{color:#9cdad7}
 .rifle[aria-pressed=true] .optic strong{color:#ffca81}
 .lobby-card .solo-start{gap:10px;width:100%;justify-content:center;background:#ffc16f;border-color:#ffc16f;min-height:48px}
@@ -72,7 +73,7 @@ button:disabled{cursor:not-allowed;opacity:.45}
  .lobby-card button.sound-switch{font-size:11px;padding:6px}
  .lobby-card .modes button{font-size:13px}
  .rifles{gap:6px}
- .lobby-card button.rifle{padding:7px;min-height:131px}
+ .lobby-card button.rifle{padding:7px;min-height:148px}
  .rating,.rating strong{font-size:10px}.rating{gap:3px}.bars{width:29%;gap:2px}.ratings{gap:3px}
  .rifle-name{font-size:13px}.rifle-name i{height:14px;width:14px}
  .setup-grid{grid-template-columns:2fr 3fr;gap:7px}
@@ -80,7 +81,7 @@ button:disabled{cursor:not-allowed;opacity:.45}
  .room-box{grid-template-columns:1fr}
 }
 @media(max-width:410px){.bars{display:none}.rating{justify-content:space-between}}
-@media(max-width:370px){.rating.optic{flex-direction:column;align-items:flex-start;gap:1px}.rating.optic strong{white-space:nowrap;font-size:11px}}
+@media(max-width:415px){.rating.optic,.rating.projectile-speed{flex-direction:column;align-items:flex-start;gap:1px}.rating.optic strong,.projectile-speed strong{white-space:nowrap;font-size:11px}.lobby-card button.rifle{min-height:167px}}
 
 .game-canvas,.world-canvas{width:100%;height:100%;display:block}
 .game-topbar{position:absolute;z-index:7;top:0;left:0;right:0;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:18px 24px;background:linear-gradient(#07111adc,#07111a00);pointer-events:none}
