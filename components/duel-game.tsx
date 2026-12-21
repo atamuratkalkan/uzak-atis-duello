@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Match } from "../app/page";
+import { BASE_FOV, ScopeZoom, tickSpacing } from "../lib/scope";
 import { Breath } from "../lib/breath";
 import { Tracer, tracerTexture } from "../lib/tracer";
 import { DuelSound, type Surface } from "../lib/duel-sound";
@@ -22,7 +23,7 @@ type Props = {
 };
 type Pose = { x: number; z: number; yaw: number };
 type Bullet = { pos: THREE.Vector3; vel: THREE.Vector3; owner: number; weapon: WeaponId; tracer: Tracer; ttl: number; authoritative: boolean; passed: boolean };
-type Hud = { hp: [number, number]; scores: [number, number]; round: number; seconds: number; wind: number; distance: number; aimed: boolean; notice: string; overlay: string; running: boolean; finished: boolean };
+type Hud = { hp: [number, number]; scores: [number, number]; round: number; seconds: number; wind: number; distance: number; aimed: boolean; zoom: number; notice: string; overlay: string; running: boolean; finished: boolean };
 
 function sideHeight(map: MapId, player: number) {
   return map === "mountain" && player === 1 ? MAPS[map].highSide : 0;
@@ -65,7 +66,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
   const rematchRef = useRef<() => void>(() => {});
   const [hud, setHud] = useState<Hud>({
     hp: [100, 100], scores: initial.scores, round: initial.round, seconds: 180,
-    wind: initial.wind, distance: 0, aimed: false, notice: "", overlay: "Düello başlıyor", running: true, finished: false,
+    wind: initial.wind, distance: 0, aimed: false, zoom: 1, notice: "", overlay: "Düello başlıyor", running: true, finished: false,
   });
   const [locked, setLocked] = useState(false);
   const [stanceLabel, setStanceLabel] = useState<string>(STANCES[0]);
@@ -90,6 +91,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     );
     const palette = MAPS[map].colors;
     const guns = initial.weapons;
+    const scope = new ScopeZoom(WEAPONS[guns[local]].maxZoom);
     const state = {
       hp: [100, 100] as [number, number],
       scores: [...initial.scores] as [number, number],
@@ -124,7 +126,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(palette.sky);
     scene.fog = new THREE.Fog(palette.sky, 850, 1550);
-    const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 1700);
+    const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.05, 1700);
     camera.rotation.order = "YXZ";
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
@@ -221,7 +223,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         seconds: state.seconds,
         wind: state.wind,
         distance: extra.distance ?? lastDistance,
-        aimed: state.aim,
+        aimed: state.aim, zoom: scope.power,
         notice: extra.notice ?? "",
         overlay: extra.overlay ?? "",
         running: state.running,
@@ -245,7 +247,14 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       fading.length = 0;
       bullets.length = 0;
     };
+    const closeScope = () => {
+      state.aim = false;
+      scope.reset();
+      breath.release(performance.now());
+      setHud(current => current.aimed ? { ...current, aimed: false, zoom: 1 } : current);
+    };
     const resetRound = (round: number, wind: number, scores: [number, number]) => {
+      closeScope();
       breath = new Breath();
       setBreathing(breath.sample(performance.now()));
       keys.clear();
@@ -282,6 +291,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     const endRound = (winner: number | null) => {
       if (!isHost || !state.running) return;
       state.running = false;
+      closeScope();
       if (winner !== null) state.scores[winner]++;
       const finished = Math.max(...state.scores) >= 3;
       state.finished = finished;
@@ -451,6 +461,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         setHud((current) => ({ ...current, seconds: state.seconds }));
       } else if (message.type === "round_end" && !isHost) {
         state.running = false;
+        closeScope();
         state.finished = Boolean(message.finished);
         state.scores = message.scores as [number, number];
         updateHud({ overlay: String(message.label ?? "Tur bitti") });
@@ -559,7 +570,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       const offset = state.aim && state.running ? breath.sample(now) : null;
       camera.rotation.y = yaw + (offset?.x ?? 0);
       camera.rotation.x = pitch + (offset?.y ?? 0);
-      camera.fov = state.aim ? WEAPONS[guns[local]].scopeFov : 70;
+      camera.zoom = scope.power;
       camera.updateProjectionMatrix();
       if (state.running && hasControl() && !paused) audio.tick(state.wind,!movement[local].airborne && (oldX !== poses[local].x || oldZ !== poses[local].z),offset?.phase === "hold",state.aim,map,movement[local].stance);
       if (!paused) stepBullets(dt);
@@ -606,7 +617,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     const hasControl = () => document.pointerLockElement === renderer.domElement || fallbackLook;
     const clearInput = () => {
       keys.clear();
-      breath.release(performance.now());
+      closeScope();
     };
     const onPointerLock = () => {
       if (!hasControl()) { clearInput(); audio.pause(); }
@@ -620,8 +631,9 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     };
     const onMouseMove = (event: MouseEvent) => {
       if (document.pointerLockElement !== renderer.domElement && !(fallbackLook && event.target === renderer.domElement)) return;
-      yaw -= event.movementX * (state.aim ? 0.00035 : 0.0018);
-      pitch = THREE.MathUtils.clamp(pitch - event.movementY * (state.aim ? 0.00035 : 0.0018), -0.58, 0.58);
+      const sensitivity = 0.0018 / scope.power;
+      yaw -= event.movementX * sensitivity;
+      pitch = THREE.MathUtils.clamp(pitch - event.movementY * sensitivity, -0.58, 0.58);
       poses[local].yaw = yaw;
       updateAvatar(local);
     };
@@ -640,14 +652,26 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         return;
       }
       if (event.button === 2 && state.running) {
-        state.aim = !state.aim;
-        const now = performance.now();
-        if (!state.aim) breath.release(now);
-        else if (keys.has("Space") && !movement[local].airborne) breath.hold(now);
-        setBreathing(breath.sample(now));
-        updateHud();
+        if (state.aim) {
+          closeScope();
+        } else {
+          state.aim = true;
+          scope.reset();
+          const now = performance.now();
+          if (keys.has("Space") && !movement[local].airborne) breath.hold(now);
+          setBreathing(breath.sample(now));
+          setHud(current => ({ ...current, aimed: true, zoom: 1 }));
+        }
       }
       if (event.button === 0) shoot();
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (!state.aim || !state.running || !hasControl() || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      const previous = scope.power;
+      scope.scroll(event.deltaY, event.deltaMode, event.timeStamp);
+      const zoom = scope.power;
+      if (zoom !== previous) setHud(current => ({ ...current, zoom }));
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code === "KeyM" && !event.repeat) {
@@ -688,6 +712,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     document.addEventListener("pointerlockchange", onPointerLock);
     document.addEventListener("mousemove", onMouseMove);
     document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("wheel", onWheel, { passive: false });
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
@@ -708,6 +733,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       document.removeEventListener("pointerlockchange", onPointerLock);
       document.removeEventListener("mousemove", onMouseMove);
       document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("wheel", onWheel);
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
@@ -733,7 +759,8 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
   const local = role === "host" ? 0 : 1;
   const enemy = 1 - local;
   const windRight = hud.wind * (local === 0 ? 1 : -1);
-  const milStep = 3 * 0.001 / (WEAPONS[initial.weapons[local]].scopeFov * Math.PI / 180) * 100;
+  const milStep = tickSpacing(hud.zoom);
+  const maxZoom = WEAPONS[initial.weapons[local]].maxZoom;
   const mins = Math.floor(Math.max(0, hud.seconds) / 60);
   const secs = String(Math.max(0, hud.seconds) % 60).padStart(2, "0");
 
@@ -750,17 +777,26 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         <div className="enemy-health"><span>{initial.names[enemy]}</span><div className="health-track"><i style={{ width: `${hud.hp[enemy]}%` }} /></div></div>
       </div>
       {hud.aimed ? (
-        <div className="scope-ui" aria-hidden="true">
-          <div className="scope-frame"><div className="scope-crosshair"><span className="scope-h" /><span className="scope-v" /><span className="scope-center" />{[1, 2, 3, 4, 5].map((n) => <span key={n} className="scope-tick" style={{ top: `calc(50% + ${n * milStep}%)` }} />)}{[-3, -2, -1, 1, 2, 3].map((n) => <span key={n} className="scope-tick-horizontal" style={{ left: `calc(50% + ${n * milStep}%)` }} />)}</div></div>
+        <div className="scope-ui">
+          <div className="scope-frame">
+            {hud.zoom === 1 && <span className="zoom-hint">Tekerlekle yakınlaştır</span>}
+            <div className="scope-crosshair" aria-hidden="true">
+              <span className="scope-h" /><span className="scope-v" /><span className="scope-center" />
+              {hud.zoom >= 6 && <>
+                {[1, 2, 3, 4, 5].map(n => <span key={n} className="scope-tick" style={{ top: `calc(50% + ${n * milStep}vh)` }} />)}
+                {[-3, -2, -1, 1, 2, 3].map(n => <span key={n} className="scope-tick-horizontal" style={{ left: `calc(50% + ${n * milStep}vh)` }} />)}
+              </>}
+            </div>
+          </div>
           {hud.running && <div className="breath-meter" data-phase={breathing.phase}>
             <span>{breathing.phase === "ready" ? "Space · Nefes tut" : breathing.phase === "hold" ? "Nefes" : "Toparlanma"}</span>
             {breathing.phase !== "ready" && <b>{(Math.ceil(breathing.remaining / 100) / 10).toFixed(1).replace(".", ",")} sn</b>}
             <div><i style={{ transform: `scaleX(${breathing.fraction})` }} /></div>
           </div>}
-          <div className="scope-info"><span>MESAFE <strong>{hud.distance ? `${hud.distance} m` : "—"}</strong></span><span>RÜZGÂR <strong>{windRight > 0 ? "→" : "←"} {Math.abs(hud.wind).toFixed(1)} m/sn</strong></span></div>
+          <div className="scope-info"><span>MESAFE <strong>{hud.distance ? `${hud.distance} m` : "—"}</strong></span><span className="scope-power">ZOOM<strong>{hud.zoom}× <small>/ {maxZoom}×</small></strong></span><span>RÜZGÂR <strong>{windRight > 0 ? "→" : "←"} {Math.abs(hud.wind).toFixed(1)} m/sn</strong></span></div>
         </div>
       ) : <div className="plain-crosshair" aria-hidden="true">·</div>}
-      <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toLocaleUpperCase("tr-TR")} <span>300 m sıfırlama</span></div><div>WASD hareket · J zıpla · K çömel / yat / kalk · sağ tık dürbün · sol tık ateş · Space nefes tut</div></div>
+      <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toLocaleUpperCase("tr-TR")} <span>300 m sıfırlama</span></div><div>WASD hareket · J zıpla · K çömel / yat / kalk · sağ tık dürbün · tekerlek zoom · sol tık ateş · Space nefes tut</div></div>
       {hud.notice && <div className="hit-notice" role="status">{hud.notice}</div>}
       {hud.overlay && <div className="round-overlay">{hud.overlay}</div>}
       {hud.finished && role === "host" && <button className="rematch-button" onClick={() => rematchRef.current()}>Yeni maç</button>}

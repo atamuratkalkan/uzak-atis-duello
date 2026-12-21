@@ -56,7 +56,7 @@ export function RifleCards({ value, choose }: { value: WeaponId; choose: (id: We
         <PixelRifle id={id}/>
         <span className="ratings">{[["Güç",3-index],["Atış hızı",1+index]].map(([label,score])=>
           <span key={label} className="rating"><span>{label}</span><span className="bars" aria-hidden="true">{[1,2,3].map(n=><i key={n} className={n<=Number(score)?"lit":""}/>)}</span><strong>{score}/3</strong></span>
-        )}</span>
+        )}<span className="rating optic"><span>Dürbün</span><strong>1–{WEAPONS[id].maxZoom}×</strong></span></span>
       </button>;
     })}
   </div>;

@@ -23,6 +23,8 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 
 WASD ile hareket et, fareyle bak, sağ tıkla dürbünü aç veya kapat, sol tıkla ateş et.
 
+Dürbün her açıldığında 1× ile başlar. Fare tekerleğini yukarı çevirerek yakınlaştır, aşağı çevirerek uzaklaştır. Ağır 20×, Dengeli 14×, Seri 10× büyütmeye kadar çıkar. Dürbün açıkken ateş edersen büyütme korunur. Dürbünü kapatınca, oyun odağını kaybedince veya tur değişince sıfırlanır.
+
 J ile zıpla. K’ye bir kez basınca çömelirsin, ikinci basışta yüzüstü yatarsın, üçüncüde ayağa kalkarsın. Çömelince yavaşlarsın, yerde sürünürsün. Duruşunu can çubuğunun altında görebilirsin. Zıpladığında tuttuğun nefesi bırakırsın ve ayakta yere inersin.
 
 Sesleri menüden veya M tuşuyla açıp kapatabilirsin. Atış, yankı, mermi geçişi, çarpma, adım, rüzgâr, nefes ve kalp atışı efektleri Web Audio ile üretilir. Rakibin atış sesi mesafeye göre gecikir.
