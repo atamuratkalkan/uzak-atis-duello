@@ -1,5 +1,14 @@
 export const BASE_FOV = 70;
 
+// Preserve the original vertical field of view at the first detent.
+export function baseZoom(scopeFov: number) {
+  return Math.tan(BASE_FOV * Math.PI / 360) / Math.tan(scopeFov * Math.PI / 360);
+}
+
+export function zoomLabel(power: number) {
+  return String(Math.round(power * 10) / 10).replace(".", ",");
+}
+
 // The projection scales with camera.zoom. Use the full viewport height,
 // not the diameter of the scope mask, to keep reticle angles accurate.
 export function tickSpacing(zoom: number) {
@@ -7,17 +16,24 @@ export function tickSpacing(zoom: number) {
 }
 
 export class ScopeZoom {
-  power = 1;
+  private readonly levels: number[];
+  private index = 0;
+  get power() { return this.levels[this.index]; }
+  get sensitivity() { return 0.00035 * this.levels[0] / this.power; }
   private travel = 0;
   private lastWheel = -Infinity;
-  readonly max: number;
 
-  constructor(max: number) {
-    this.max = max;
+  constructor({ scopeFov, maxZoom }: { scopeFov: number; maxZoom: number }) {
+    const start = baseZoom(scopeFov);
+    this.levels = [start];
+    for (let value = 2 * Math.ceil(start / 2); value < maxZoom; value += 2) {
+      if (value > start) this.levels.push(value);
+    }
+    if (maxZoom > start) this.levels.push(maxZoom);
   }
 
   reset() {
-    this.power = 1;
+    this.index = 0;
     this.travel = 0;
     this.lastWheel = -Infinity;
   }
@@ -30,8 +46,8 @@ export class ScopeZoom {
     this.lastWheel = time;
     this.travel += mode === 0 ? deltaY : Math.sign(deltaY) * 40;
     if (Math.abs(this.travel) < 40) return;
-    const step = this.travel < 0 ? 2 : -2;
+    const step = this.travel < 0 ? 1 : -1;
     this.travel = 0;
-    this.power = Math.max(1, Math.min(this.max, this.power === 1 && step > 0 ? 2 : this.power + step));
+    this.index = Math.max(0, Math.min(this.levels.length - 1, this.index + step));
   }
 }

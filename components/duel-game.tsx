@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Match } from "../app/page";
-import { BASE_FOV, ScopeZoom, tickSpacing } from "../lib/scope";
+import { BASE_FOV, ScopeZoom, tickSpacing, baseZoom, zoomLabel } from "../lib/scope";
 import { Breath } from "../lib/breath";
 import { Tracer, tracerTexture } from "../lib/tracer";
 import { DuelSound, type Surface } from "../lib/duel-sound";
@@ -91,7 +91,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     );
     const palette = MAPS[map].colors;
     const guns = initial.weapons;
-    const scope = new ScopeZoom(WEAPONS[guns[local]].maxZoom);
+    const scope = new ScopeZoom(WEAPONS[guns[local]]);
     const state = {
       hp: [100, 100] as [number, number],
       scores: [...initial.scores] as [number, number],
@@ -223,7 +223,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         seconds: state.seconds,
         wind: state.wind,
         distance: extra.distance ?? lastDistance,
-        aimed: state.aim, zoom: scope.power,
+        aimed: state.aim, zoom: state.aim ? scope.power : 1,
         notice: extra.notice ?? "",
         overlay: extra.overlay ?? "",
         running: state.running,
@@ -570,7 +570,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       const offset = state.aim && state.running ? breath.sample(now) : null;
       camera.rotation.y = yaw + (offset?.x ?? 0);
       camera.rotation.x = pitch + (offset?.y ?? 0);
-      camera.zoom = scope.power;
+      camera.zoom = state.aim ? scope.power : 1;
       camera.updateProjectionMatrix();
       if (state.running && hasControl() && !paused) audio.tick(state.wind,!movement[local].airborne && (oldX !== poses[local].x || oldZ !== poses[local].z),offset?.phase === "hold",state.aim,map,movement[local].stance);
       if (!paused) stepBullets(dt);
@@ -631,7 +631,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     };
     const onMouseMove = (event: MouseEvent) => {
       if (document.pointerLockElement !== renderer.domElement && !(fallbackLook && event.target === renderer.domElement)) return;
-      const sensitivity = 0.0018 / scope.power;
+      const sensitivity = state.aim ? scope.sensitivity : 0.0018;
       yaw -= event.movementX * sensitivity;
       pitch = THREE.MathUtils.clamp(pitch - event.movementY * sensitivity, -0.58, 0.58);
       poses[local].yaw = yaw;
@@ -660,7 +660,8 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
           const now = performance.now();
           if (keys.has("Space") && !movement[local].airborne) breath.hold(now);
           setBreathing(breath.sample(now));
-          setHud(current => ({ ...current, aimed: true, zoom: 1 }));
+          const zoom = scope.power;
+          setHud(current => ({ ...current, aimed: true, zoom }));
         }
       }
       if (event.button === 0) shoot();
@@ -760,7 +761,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
   const enemy = 1 - local;
   const windRight = hud.wind * (local === 0 ? 1 : -1);
   const milStep = tickSpacing(hud.zoom);
-  const maxZoom = WEAPONS[initial.weapons[local]].maxZoom;
+  const { maxZoom, scopeFov } = WEAPONS[initial.weapons[local]];
   const mins = Math.floor(Math.max(0, hud.seconds) / 60);
   const secs = String(Math.max(0, hud.seconds) % 60).padStart(2, "0");
 
@@ -779,13 +780,11 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       {hud.aimed ? (
         <div className="scope-ui">
           <div className="scope-frame">
-            {hud.zoom === 1 && <span className="zoom-hint">Tekerlekle yakınlaştır</span>}
+            {!hud.overlay && hud.zoom === baseZoom(scopeFov) && <span className="zoom-hint">Tekerlekle yakınlaştır</span>}
             <div className="scope-crosshair" aria-hidden="true">
               <span className="scope-h" /><span className="scope-v" /><span className="scope-center" />
-              {hud.zoom >= 6 && <>
-                {[1, 2, 3, 4, 5].map(n => <span key={n} className="scope-tick" style={{ top: `calc(50% + ${n * milStep}vh)` }} />)}
-                {[-3, -2, -1, 1, 2, 3].map(n => <span key={n} className="scope-tick-horizontal" style={{ left: `calc(50% + ${n * milStep}vh)` }} />)}
-              </>}
+              {[1, 2, 3, 4, 5].map(n => <span key={n} className="scope-tick" style={{ top: `calc(50% + ${n * milStep}vh)` }} />)}
+              {[-3, -2, -1, 1, 2, 3].map(n => <span key={n} className="scope-tick-horizontal" style={{ left: `calc(50% + ${n * milStep}vh)` }} />)}
             </div>
           </div>
           {hud.running && <div className="breath-meter" data-phase={breathing.phase}>
@@ -793,7 +792,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
             {breathing.phase !== "ready" && <b>{(Math.ceil(breathing.remaining / 100) / 10).toFixed(1).replace(".", ",")} sn</b>}
             <div><i style={{ transform: `scaleX(${breathing.fraction})` }} /></div>
           </div>}
-          <div className="scope-info"><span>MESAFE <strong>{hud.distance ? `${hud.distance} m` : "—"}</strong></span><span className="scope-power">ZOOM<strong>{hud.zoom}× <small>/ {maxZoom}×</small></strong></span><span>RÜZGÂR <strong>{windRight > 0 ? "→" : "←"} {Math.abs(hud.wind).toFixed(1)} m/sn</strong></span></div>
+          <div className="scope-info"><span>MESAFE <strong>{hud.distance ? `${hud.distance} m` : "—"}</strong></span><span className="scope-power">ZOOM<strong>{zoomLabel(hud.zoom)}× <small>/ {maxZoom}×</small></strong></span><span>RÜZGÂR <strong>{windRight > 0 ? "→" : "←"} {Math.abs(hud.wind).toFixed(1)} m/sn</strong></span></div>
         </div>
       ) : <div className="plain-crosshair" aria-hidden="true">·</div>}
       <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toLocaleUpperCase("tr-TR")} <span>300 m sıfırlama</span></div><div>WASD hareket · J zıpla · K çömel / yat / kalk · sağ tık dürbün · tekerlek zoom · sol tık ateş · Space nefes tut</div></div>

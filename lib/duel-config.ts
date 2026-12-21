@@ -8,13 +8,14 @@ export const WEAPONS: Record<WeaponId, {
   speed: number;
   drag: number;
   interval: number;
+  scopeFov: number;
   maxZoom: number;
   recoil: number;
   damage: Record<Zone, number>;
 }> = {
-  heavy: { name: "Ağır", description: "Düz uçuş · yavaş takip", speed: 900, drag: 0.00023, interval: 3, maxZoom: 20, recoil: 0.018, damage: { head: 85, body: 60, arm: 35, leg: 30 } },
-  balanced: { name: "Dengeli", description: "Kontrollü ve güvenilir", speed: 790, drag: 0.0003, interval: 1.8, maxZoom: 14, recoil: 0.012, damage: { head: 70, body: 45, arm: 25, leg: 20 } },
-  rapid: { name: "Seri", description: "Hızlı atış · zor uçuş", speed: 680, drag: 0.00039, interval: 0.9, maxZoom: 10, recoil: 0.024, damage: { head: 50, body: 32, arm: 18, leg: 15 } },
+  heavy: { name: "Ağır", description: "Düz uçuş · yavaş takip", speed: 900, drag: 0.00023, interval: 3, scopeFov: 5.5, maxZoom: 24, recoil: 0.018, damage: { head: 85, body: 60, arm: 35, leg: 30 } },
+  balanced: { name: "Dengeli", description: "Kontrollü ve güvenilir", speed: 790, drag: 0.0003, interval: 1.8, scopeFov: 6.2, maxZoom: 20, recoil: 0.012, damage: { head: 70, body: 45, arm: 25, leg: 20 } },
+  rapid: { name: "Seri", description: "Hızlı atış · zor uçuş", speed: 680, drag: 0.00039, interval: 0.9, scopeFov: 7.2, maxZoom: 16, recoil: 0.024, damage: { head: 50, body: 32, arm: 18, leg: 15 } },
 };
 
 export const MAPS: Record<MapId, {

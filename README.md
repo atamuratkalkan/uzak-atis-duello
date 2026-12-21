@@ -23,7 +23,7 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 
 WASD ile hareket et, fareyle bak, sağ tıkla dürbünü aç veya kapat, sol tıkla ateş et.
 
-Dürbün her açıldığında 1× ile başlar. Fare tekerleğini yukarı çevirerek yakınlaştır, aşağı çevirerek uzaklaştır. Ağır 20×, Dengeli 14×, Seri 10× büyütmeye kadar çıkar. Dürbün açıkken ateş edersen büyütme korunur. Dürbünü kapatınca, oyun odağını kaybedince veya tur değişince sıfırlanır.
+Dürbün her açıldığında tüfeğin kendi büyütmesiyle başlar. Ağır yaklaşık 14,6×’ten 24×’e, Dengeli 12,9×’ten 20×’ye, Seri 11,1×’den 16×’e kadar yakınlaştırır. Fare tekerleğini yukarı çevirerek daha yakına bak, aşağı çevirerek ilk büyütmeye dön. Ateş ederken büyütme korunur. Dürbünü kapatınca, oyun odağını kaybedince veya tur değişince ek büyütme sıfırlanır.
 
 J ile zıpla. K’ye bir kez basınca çömelirsin, ikinci basışta yüzüstü yatarsın, üçüncüde ayağa kalkarsın. Çömelince yavaşlarsın, yerde sürünürsün. Duruşunu can çubuğunun altında görebilirsin. Zıpladığında tuttuğun nefesi bırakırsın ve ayakta yere inersin.
 
