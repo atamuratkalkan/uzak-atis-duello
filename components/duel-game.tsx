@@ -654,7 +654,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     };
     const onMouseMove = (event: MouseEvent) => {
       if (document.pointerLockElement !== renderer.domElement && !(fallbackLook && event.target === renderer.domElement)) return;
-      const sensitivity = state.aim ? scope.sensitivity : 0.0018;
+      const sensitivity = state.aim ? scope.sensitivity : 0.00207;
       yaw -= event.movementX * sensitivity;
       pitch = THREE.MathUtils.clamp(pitch - event.movementY * sensitivity, -0.58, 0.58);
       poses[local].yaw = yaw;
