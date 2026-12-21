@@ -8,6 +8,7 @@ import { Breath } from "../lib/breath";
 import { Tracer, tracerTexture } from "../lib/tracer";
 import { DuelSound, type Surface } from "../lib/duel-sound";
 import { Movement, poseBody, SPEED, STANCES } from "../lib/posture";
+import { buildCanyon } from "../lib/canyon";
 import { buildYard, floorAt, MAX_ROOF, YARD_DISTANCE, type Block } from "../lib/industrial";
 import { GameMessage, MAPS, MapId, WEAPONS, WeaponId, Zone } from "../lib/duel-config";
 
@@ -125,7 +126,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     const coverBoxes: Block[] = [];
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(palette.sky);
-    scene.fog = new THREE.Fog(palette.sky, 850, 1550);
+    scene.fog = map === "canyon" ? new THREE.Fog(0xffd6af,110,960) : new THREE.Fog(palette.sky, 850, 1550);
     const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.05, 1700);
     camera.rotation.order = "YXZ";
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -151,7 +152,8 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     };
     const canyonFloor = box(0, -38, 0, 1200, 6, 800, palette.floor);
     coverMeshes.push(canyonFloor);
-    for (let player = 0; player < 2; player++) {
+    const canyonAt = map === "canyon" ? buildCanyon(scene,coverMeshes,distance) : null;
+    for (let player = 0; map !== "canyon" && player < 2; player++) {
       const sign = player === 0 ? 1 : -1;
       const level = sideHeight(map, player);
       const depth = map === "industrial" ? 35 : 4;
@@ -161,9 +163,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         buildYard(scene,sign,box);
         continue;
       }
-      const positions = map === "mountain"
-          ? [[-68, -34, 18, 7, 10], [-24, -52, 13, 6, 9], [34, -28, 17, 8, 12], [72, 19, 13, 5, 10], [-50, 36, 15, 6, 12]]
-          : [[-70, -30, 19, 6, 11], [-25, -47, 13, 5, 9], [33, -35, 20, 7, 12], [72, 15, 14, 5, 10], [-49, 32, 16, 5, 10]];
+      const positions = [[-68, -34, 18, 7, 10], [-24, -52, 13, 6, 9], [34, -28, 17, 8, 12], [72, 19, 13, 5, 10], [-50, 36, 15, 6, 12]];
       for (const [x, offset, w, h, d] of positions) {
         box(x, level + h / 2, sign * (distance + offset), w, h, d, palette.cover, true);
       }
@@ -173,7 +173,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         box(x, level + 4 + (i % 3) * 2, z, 7 + (i % 2) * 4, 8 + (i % 3) * 4, 9, palette.floor);
       }
     }
-    for (let i = 0; map !== "industrial" && i < 11; i++) {
+    for (let i = 0; map === "mountain" && i < 11; i++) {
       const x = -500 + i * 100;
       const height = 60 + (i * 37) % 90;
       const mesh = new THREE.Mesh(
@@ -274,10 +274,15 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       poses[1] = { x: 0, z: -distance, yaw: Math.PI };
       if (solo) {
         poses[1].z += hunterAdvance;
-        hunter.goal = poses[1].x = (Math.random()-0.5)*(map === "industrial" ? 3.4 : 26);
+        hunter.goal = poses[1].x = (Math.random()-0.5)*(map === "industrial" ? 3.4 : canyonAt ? 7 : 26);
         hunter.nextShot = 6 + Math.random()*2;
         hunter.nextMove = 4;
         hunter.attempts = 0;
+      }
+      if (canyonAt) {
+        poses.forEach(({x,z},p) => {
+          movement[p].ground = movement[p].height = canyonAt(x,z);
+        });
       }
       flash.visible = false;
       flashTime = 0;
@@ -432,7 +437,9 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         const [x, z, nextYaw, bend = 0, elevation = 0] = message.pose as number[];
         if ([x, z, nextYaw, bend, elevation].every(Number.isFinite)) {
           movement[enemy].bend = THREE.MathUtils.clamp(bend,0,2);
-          movement[enemy].height = THREE.MathUtils.clamp(elevation,0,map === "industrial" ? MAX_ROOF+0.78 : 0.78);
+          movement[enemy].height = canyonAt
+            ? THREE.MathUtils.clamp(elevation,-12,24)
+            : THREE.MathUtils.clamp(elevation,0,map === "industrial" ? MAX_ROOF+0.78 : 0.78);
           poses[enemy] = { x: THREE.MathUtils.clamp(x, -103, 103), z: THREE.MathUtils.clamp(z, -distance - 80, distance + 80), yaw: nextYaw };
           updateAvatar(enemy);
         }
@@ -480,6 +487,20 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       const low = distance - 76;
       const high = distance + 76;
       if (Math.abs(x) > 103 || Math.abs(z) < low || Math.abs(z) > high || Math.sign(z) !== (local === 0 ? 1 : -1)) return false;
+      if (canyonAt) {
+        const move = movement[local];
+        const dx = x-poses[local].x, dz = z-poses[local].z;
+        const travel = Math.hypot(dx,dz);
+        const floor = canyonAt(x,z);
+        // Limit climbing by slope, independently of frame rate and stance.
+        if (!move.airborne && floor-move.height > travel*1.1+0.0001) return false;
+        if (travel && canyonAt(x+dx*0.24/travel,z+dz*0.24/travel) > Math.max(move.height,floor)+0.35) return false;
+        if (!move.airborne && move.height-floor > travel*1.35+0.0001) {
+          move.ground = floor;
+          return true;
+        }
+        return move.tryFloor(floor);
+      }
       if (map === "industrial") return movement[local].tryFloor(floorAt(coverBoxes,x,z));
       return !coverBoxes.some((cover) => Math.abs(x - cover.x) < cover.w / 2 + 0.55 && Math.abs(z - cover.z) < cover.d / 2 + 0.55);
     };
@@ -503,7 +524,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       if (motion.lengthSq() > 0) {
         motion.normalize().multiplyScalar((state.aim ? 4.3 : 8) * SPEED[move.stance] * dt);
         const pose = poses[local];
-        const steps = map === "industrial" ? Math.ceil(motion.length()/0.15) : 1;
+        const steps = map === "mountain" ? 1 : Math.ceil(motion.length()/0.15);
         motion.divideScalar(steps);
         for (let step=0;step<steps;step++) {
           if (motion.x && tryMove(pose.x + motion.x, pose.z)) pose.x += motion.x;
@@ -523,14 +544,16 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         if (Math.abs(hunter.goal-bot.x)<2) hunter.goal = bot.x - side*9;
         // Return through the central lane instead of staying behind a row of houses.
         if (map === "industrial" && Math.abs(bot.x)>2) hunter.goal = (Math.random()-0.5)*3.4;
+        if (canyonAt && Math.abs(bot.x)>4) hunter.goal = (Math.random()-0.5)*7;
         hunter.nextMove = 5 + Math.random()*4;
       }
       const move = hunter.goal-bot.x;
       bot.x += THREE.MathUtils.clamp(move,-dt*4.7,dt*4.7);
       bot.yaw = Math.atan2(bot.x-poses[0].x,bot.z-poses[0].z);
+      if (canyonAt) movement[1].height = movement[1].ground = canyonAt(bot.x,bot.z);
       updateAvatar(1);
       if (hunter.nextShot > 0 || Math.abs(move)>0.1) return;
-      const origin = new THREE.Vector3(bot.x,sideHeight(map,1)+1.62,bot.z);
+      const origin = new THREE.Vector3(bot.x,sideHeight(map,1)+movement[1].height+1.62,bot.z);
       const aim = avatars[local].parts[1].getWorldPosition(new THREE.Vector3()).sub(origin);
       const range = aim.length();
       raycaster.set(origin,aim.clone().normalize());
@@ -801,6 +824,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       {hud.finished && role === "host" && <button className="rematch-button" onClick={() => rematchRef.current()}>Yeni maç</button>}
       {hud.finished && role === "guest" && <div className="rematch-wait">Yeni maç için oda sahibi bekleniyor</div>}
       {!locked && !hud.finished && <div className="lock-overlay"><div><strong>Oynamak için ekrana tıkla</strong>
+        {initial.map === "canyon" && <span>Kayaların eğimli yüzünden yürüyerek zirveye çık.</span>}
         {initial.map === "industrial" && <span>Sarı kenarlı merdivenlerden yürüyerek çatıya çık.</span>}
         <span>{solo ? "Sağ tıkla dürbünü aç · Karşıda Avcı’yı bul · Esc ile duraklat" : "Fare hareketiyle bak · ESC ile fareyi serbest bırak"}</span><button onClick={onLeave}>{solo ? "Ana menü" : "Odadan çık"}</button></div></div>}
       {hud.finished && <button className="rematch-button return-home" onClick={onLeave}>Ana menü</button>}
