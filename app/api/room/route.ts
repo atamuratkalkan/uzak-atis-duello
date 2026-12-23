@@ -9,11 +9,9 @@ type Room = {
   created_at: number;
 };
 
-const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
 function randomCode() {
-  const bytes = crypto.getRandomValues(new Uint8Array(8));
-  return Array.from(bytes, (value) => alphabet[value % alphabet.length]).join("");
+  const value = crypto.getRandomValues(new Uint32Array(1))[0] % 10000;
+  return String(value).padStart(4, "0");
 }
 
 function response(error: string, status: number) {
@@ -40,7 +38,7 @@ export async function POST(request: Request) {
       await env.DB.prepare("DELETE FROM rooms WHERE created_at < ?")
         .bind(now - 1000 * 60 * 60 * 4)
         .run();
-      for (let attempt = 0; attempt < 4; attempt++) {
+      for (let attempt = 0; attempt < 16; attempt++) {
         const newCode = randomCode();
         const hostToken = crypto.randomUUID();
         const result = await env.DB.prepare(
@@ -55,7 +53,8 @@ export async function POST(request: Request) {
       return response("Oda oluşturulamadı. Tekrar dene.", 503);
     }
 
-    if (!/^[A-Z2-9]{8}$/.test(code)) return response("Oda kodu geçersiz.", 400);
+    // Keep existing invitations working until their four-hour expiry.
+    if (!/^(?:[0-9]{4}|[A-HJ-NP-Z2-9]{8})$/.test(code)) return response("Oda kodu geçersiz.", 400);
     const room = await env.DB.prepare("SELECT * FROM rooms WHERE code = ?")
       .bind(code)
       .first<Room>();

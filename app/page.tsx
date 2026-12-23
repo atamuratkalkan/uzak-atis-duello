@@ -69,7 +69,10 @@ export default function Home() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("harita") === "sanayi") setMap("industrial");
     const code = params.get("mod") === "tek" ? null : params.get("oda");
-    if (code) { setInviteCode(code.toUpperCase()); setSolo(false); }
+    if (code) {
+      if (/^(?:[0-9]{4}|[A-HJ-NP-Z2-9]{8})$/i.test(code)) setInviteCode(code.toUpperCase());
+      setSolo(false);
+    }
     setSound(localStorage.getItem("duel-sound") !== "off");
     const saved = sessionStorage.getItem("duel-room");
     if (saved) {
@@ -203,7 +206,9 @@ export default function Home() {
     } catch (error) { if (request === roomRequest.current) setStatus(error instanceof Error ? error.message : "Oda açılamadı."); }
   }
 
+  const canJoin = /^(?:[0-9]{4}|[A-HJ-NP-Z2-9]{8})$/.test(inviteCode);
   async function joinRoom() {
+    if (!canJoin) return;
     const request = ++roomRequest.current;
     try {
       setStatus("Odaya giriliyor…");
@@ -277,7 +282,12 @@ export default function Home() {
         </> : !room ? (
           <div className="join-box">
             <button className="primary-button" onClick={createRoom}>Oda kur</button>
-            <div className="join-row"><input aria-label="Oda kodu" placeholder="Oda kodu" value={inviteCode} maxLength={8} onChange={(event) => setInviteCode(event.target.value.toUpperCase())} onKeyDown={(event) => { if (event.key === "Enter") void joinRoom(); }} /><button onClick={joinRoom} disabled={inviteCode.length < 8}>Odaya gir</button></div>
+            <div className="join-row">
+              <input aria-label="Oda kodu" placeholder="4 haneli kod" inputMode="numeric" maxLength={4}
+                value={inviteCode} onChange={event => setInviteCode(event.target.value.replace(/\D/g, "").slice(0,4))}
+                onKeyDown={event => { if (event.key === "Enter") void joinRoom(); }} />
+              <button onClick={joinRoom} disabled={!canJoin}>Odaya gir</button>
+            </div>
           </div>
         ) : (
           <div className="room-box">
