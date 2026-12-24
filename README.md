@@ -10,11 +10,12 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 
 - **Tek kişilik** seçiliyken haritayı ve tüfeğini seç. **Tek kişilik oyna** düğmesine basıp oyun ekranına tıkla. Karşıdaki hareketli rakibi namlu parlamasından ve atış sesinden bul. Esc ile duraklatabilir veya ana menüye dönebilirsin. Oda ekranında **Tek kişilik · Odadan çık** ile tek kişilik menüye geçebilirsin.
 - **Arkadaşla oyna** bölümünde oda kurup bağlantıyı paylaş. Arkadaşın bağlandığında düelloyu başlat.
-- Kartlarda güç ve atış hızı 3 üzerinden gösterilir. Ağır en yüksek hasarı verir, Seri en sık ateş eder.
+- Kartlarda güç, atış hızı ve sekme 3 üzerinden gösterilir. Ağır en yüksek hasarı verir, Seri en sık ateş eder.
 - Üç harita: Kanyon, Dağ Geçidi, Sanayi Bölgesi.
-- Kanyon’da iki taraf da aynı kayalık araziye sahip. Kayaların sana bakan eğimli yüzünden yürüyerek yukarı çıkabilir, alçak taşların üstüne J ile zıplayabilirsin. Sırtlar ve vadi tabanı mermilerin yolunu keser.
+- Kanyon’da iki taraf da aynı kayalık araziye sahip. Yan rüzgâr her turda 5–10 m/s aralığında seçilir. Kayaların sana bakan eğimli yüzünden yürüyerek yukarı çıkabilir, alçak taşların üstüne J ile zıplayabilirsin. Sırtlar ve vadi tabanı mermilerin yolunu keser.
 - Sanayi Bölgesi’nde başlangıç noktaları arası 360 metre. İki tarafta da altı ev var. Sarı kenarlı dış merdivenlerden yürüyerek çatıya çıkabilir, çatıdaki ve sokaktaki küçük kasaların arkasına sığınabilirsin.
-- Mermi çıkış hızı Ağır’da 1.500 m/s, Dengeli’de 1.000 m/s ve Seri’de 680 m/s. Seri en sık ateş eden tüfek, Ağır ise mermisi en hızlı ulaşan tüfek.
+- Mermi çıkış hızı Ağır’da 1.600 m/s, Dengeli’de 1.100 m/s ve Seri’de 900 m/s. Ağır en fazla, Dengeli orta düzeyde, Seri çok az seker. Seri ile 0,55 saniyede bir ateş edebilirsin.
+- Rakibe verdiğin hasar yeşil, aldığın hasar kırmızı yazıyla görünür.
 - 100 can, 3 dakikalık turlar, 3 tur galibiyetine ulaşan oyuncu maçı kazanır.
 - Mermi uçuşu yerçekimi, karesel hava direnci ve rüzgârla güncellenir. Mermi yolunun her adımında nesnelerle kesişme kontrol edilir.
 - Kendi merminin izini sarı, rakibinkini açık mavi görürsün. Parlak uç merminin anlık konumunu, arkasında silinen çizgi son 0,32 saniyede izlediği yolu gösterir.
@@ -24,7 +25,7 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 
 WASD ile hareket et, fareyle bak, sağ tıkla dürbünü aç veya kapat, sol tıkla ateş et.
 
-Dürbün her açıldığında tüfeğin kendi büyütmesiyle başlar. Ağır yaklaşık 14,6×’ten 24×’e, Dengeli 12,9×’ten 20×’ye, Seri 11,1×’den 16×’e kadar yakınlaştırır. Fare tekerleğini yukarı çevirerek daha yakına bak, aşağı çevirerek ilk büyütmeye dön. Ateş ederken büyütme korunur. Dürbünü kapatınca, oyun odağını kaybedince veya tur değişince ek büyütme sıfırlanır.
+Dürbün her açıldığında tüfeğin kendi büyütmesiyle başlar. Ağır yaklaşık 14,6×’ten 28×’e, Dengeli 12,9×’ten 24×’e, Seri 11,1×’den 20×’ye kadar yakınlaştırır. Fare tekerleğini yukarı çevirerek daha yakına bak, aşağı çevirerek ilk büyütmeye dön. Ateş ederken büyütme korunur. Dürbünü kapatınca, oyun odağını kaybedince veya tur değişince ek büyütme sıfırlanır.
 
 J ile zıpla. K’ye bir kez basınca çömelirsin, ikinci basışta yüzüstü yatarsın, üçüncüde ayağa kalkarsın. Çömelince yavaşlarsın, yerde sürünürsün. Duruşunu can çubuğunun altında görebilirsin. Zıpladığında tuttuğun nefesi bırakırsın ve ayakta yere inersin.
 

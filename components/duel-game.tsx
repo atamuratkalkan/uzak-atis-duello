@@ -23,6 +23,7 @@ type Props = {
   onLeave: () => void;
 };
 type Pose = { x: number; z: number; yaw: number };
+const zoneNames: Record<Zone,string> = {head:"Kafa",body:"Gövde",arm:"Kol",leg:"Bacak"};
 type Bullet = { pos: THREE.Vector3; vel: THREE.Vector3; owner: number; weapon: WeaponId; tracer: Tracer; ttl: number; authoritative: boolean; passed: boolean };
 type Hud = { hp: [number, number]; scores: [number, number]; round: number; seconds: number; wind: number; distance: number; aimed: boolean; zoom: number; notice: string; overlay: string; running: boolean; finished: boolean };
 
@@ -70,6 +71,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     wind: initial.wind, distance: 0, aimed: false, zoom: 1, notice: "", overlay: "Düello başlıyor", running: true, finished: false,
   });
   const [locked, setLocked] = useState(false);
+  const [hits, setHits] = useState({dealt:"", taken:""});
   const [stanceLabel, setStanceLabel] = useState<string>(STANCES[0]);
   const [breathing, setBreathing] = useState(() => new Breath().sample(0));
 
@@ -101,7 +103,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       wind: initial.wind,
       running: true,
       finished: false,
-      lastShot: 0,
+      lastShot: -Infinity,
       timeAccum: 0,
       poseAccum: 0,
       aim: false,
@@ -235,6 +237,22 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       setHud((current) => ({ ...current, notice: message }));
       state.noticeTimer = setTimeout(() => setHud((current) => ({ ...current, notice: "" })), 1300);
     };
+    // Independent timers keep return fire and round-end messages from erasing a hit.
+    const hitTimers = {dealt:0, taken:0};
+    const clearHits = () => {
+      window.clearTimeout(hitTimers.dealt);
+      window.clearTimeout(hitTimers.taken);
+    };
+    const showDamage = (victim: number, zone: Zone, amount: number) => {
+      const kind = victim === local ? "taken" : "dealt";
+      const label = kind === "taken" ? "Hasar aldın" : "İsabet";
+      const text = `${label} · ${zoneNames[zone]} · ${amount} hasar`;
+      window.clearTimeout(hitTimers[kind]);
+      setHits(current => ({...current, [kind]:text}));
+      hitTimers[kind] = window.setTimeout(() => {
+        setHits(current => ({...current, [kind]:""}));
+      }, 1300);
+    };
     const impact = (point: THREE.Vector3) => {
       const puff = new THREE.Mesh(new THREE.SphereGeometry(0.35, 6, 4), new THREE.MeshBasicMaterial({ color: palette.accent, transparent: true, opacity: 0.8 }));
       puff.position.copy(point);
@@ -255,6 +273,9 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     };
     const resetRound = (round: number, wind: number, scores: [number, number]) => {
       closeScope();
+      clearHits();
+      setHits({dealt:"", taken:""});
+      state.lastShot = -Infinity;
       breath = new Breath();
       setBreathing(breath.sample(performance.now()));
       keys.clear();
@@ -355,7 +376,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         const amount = WEAPONS[bullet.weapon].damage[zone];
         state.hp[victim] = Math.max(0, state.hp[victim] - amount);
         updateHud();
-        notice(bullet.owner === local ? `İsabet · ${zone} · ${amount}` : `İsabet aldın · ${amount}`);
+        showDamage(victim, zone, amount);
         send({ type: "damage", victim, hp: state.hp[victim], amount, zone, point: point.toArray() });
         if (state.hp[victim] <= 0) endRound(bullet.owner);
       } else {
@@ -420,7 +441,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       if (!state.running || (document.pointerLockElement !== renderer.domElement && !fallbackLook)) return;
       const now = performance.now() / 1000;
       const gun = WEAPONS[guns[local]];
-      if (now - state.lastShot < gun.interval) return;
+      if (now - state.lastShot + 1e-9 < gun.interval) return;
       state.lastShot = now;
       camera.getWorldDirection(direction);
       const origin = camera.position.toArray();
@@ -452,7 +473,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         if (victim === 0 || victim === 1) {
           state.hp[victim] = Number(message.hp);
           updateHud();
-          notice(victim === local ? `İsabet aldın · ${message.amount}` : `İsabet · ${message.zone} · ${message.amount}`);
+          showDamage(victim, message.zone as Zone, Number(message.amount));
         }
         if (Array.isArray(message.point)) {
           const point = new THREE.Vector3(...(message.point as [number,number,number]));
@@ -752,6 +773,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       register(null);
       cancelAnimationFrame(frame);
       clearTimeout(state.noticeTimer);
+      clearHits();
       resizeObserver.disconnect();
       if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
       document.removeEventListener("pointerlockchange", onPointerLock);
@@ -819,7 +841,11 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         </div>
       ) : <div className="plain-crosshair" aria-hidden="true">·</div>}
       <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toLocaleUpperCase("tr-TR")} <span>300 m sıfırlama</span></div><div>WASD hareket · J zıpla · K çömel / yat / kalk · sağ tık dürbün · tekerlek zoom · sol tık ateş · Space nefes tut</div></div>
-      {hud.notice && <div className="hit-notice" role="status">{hud.notice}</div>}
+      <div className="hit-notice" role="status">
+        {hits.dealt && <span className="hit-dealt">{hits.dealt}</span>}
+        {hits.taken && <span className="hit-taken">{hits.taken}</span>}
+        {!hits.dealt && !hits.taken && hud.notice && <span>{hud.notice}</span>}
+      </div>
       {hud.overlay && <div className="round-overlay">{hud.overlay}</div>}
       {hud.finished && role === "host" && <button className="rematch-button" onClick={() => rematchRef.current()}>Yeni maç</button>}
       {hud.finished && role === "guest" && <div className="rematch-wait">Yeni maç için oda sahibi bekleniyor</div>}

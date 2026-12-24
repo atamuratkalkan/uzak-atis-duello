@@ -55,7 +55,7 @@ export function RifleCards({ value, choose }: { value: WeaponId; choose: (id: We
       return <button key={id} type="button" className="rifle" aria-pressed={selected} onClick={()=>choose(id)}>
         <span className="rifle-name">{WEAPONS[id].name}<i>{selected && <Check size={13} strokeWidth={3}/>}</i></span>
         <PixelRifle id={id}/>
-        <span className="ratings">{[["Güç",3-index],["Atış hızı",1+index]].map(([label,score])=>
+        <span className="ratings">{[["Güç",3-index],["Atış hızı",1+index],["Sekme",3-index]].map(([label,score])=>
           <span key={label} className="rating"><span>{label}</span><span className="bars" aria-hidden="true">{[1,2,3].map(n=><i key={n} className={n<=Number(score)?"lit":""}/>)}</span><strong>{score}/3</strong></span>
         )}
           <span className="rating projectile-speed"><span>Mermi hızı</span><strong>{WEAPONS[id].speed.toLocaleString("tr-TR")} m/s</strong></span>
