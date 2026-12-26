@@ -728,11 +728,11 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       }
       if (event.code === "Escape" && fallbackLook) { fallbackLook = false; onPointerLock(); }
       if (!hasControl() || !state.running || event.target instanceof HTMLButtonElement) return;
-      if (event.code === "KeyJ" || event.code === "KeyK") {
+      if (event.code === "KeyE" || event.code === "KeyR") {
         event.preventDefault();
         const move = movement[local];
         if (event.repeat || move.airborne) return;
-        if (event.code === "KeyJ") {
+        if (event.code === "KeyE") {
           move.jump();
           breath.release(performance.now());
           setStanceLabel("Havada");
@@ -840,7 +840,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
           <div className="scope-info"><span>MESAFE <strong>{hud.distance ? `${hud.distance} m` : "—"}</strong></span><span className="scope-power">ZOOM<strong>{zoomLabel(hud.zoom)}× <small>/ {maxZoom}×</small></strong></span><span>RÜZGÂR <strong>{windRight > 0 ? "→" : "←"} {Math.abs(hud.wind).toFixed(1)} m/sn</strong></span></div>
         </div>
       ) : <div className="plain-crosshair" aria-hidden="true">·</div>}
-      <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toLocaleUpperCase("tr-TR")} <span>300 m sıfırlama</span></div><div>WASD hareket · J zıpla · K çömel / yat / kalk · sağ tık dürbün · tekerlek zoom · sol tık ateş · Space nefes tut</div></div>
+      <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toLocaleUpperCase("tr-TR")} <span>300 m sıfırlama</span></div><div>WASD hareket · E zıpla · R çömel / yat / kalk · sağ tık dürbün · tekerlek zoom · sol tık ateş · Space nefes tut</div></div>
       <div className="hit-notice" role="status">
         {hits.dealt && <span className="hit-dealt">{hits.dealt}</span>}
         {hits.taken && <span className="hit-taken">{hits.taken}</span>}

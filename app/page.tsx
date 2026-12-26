@@ -301,7 +301,7 @@ export default function Home() {
         {room?.role === "host" && <button className="primary-button start-button" onClick={startMatch} disabled={!connected}>Düelloyu başlat</button>}
         {room?.role === "guest" && connected && <p className="waiting-note">Oda sahibi düelloyu başlatacak.</p>}
         {status && !room && <p className="status-note" role="status">{status}</p>}
-        <p className="controls-note"><span><kbd>WASD</kbd> Hareket</span><span><kbd>J</kbd> Zıpla</span><span><kbd>K</kbd> Çömel / yat / kalk</span><span><kbd>Sağ tık</kbd> Dürbün</span><span><kbd>Tekerlek</kbd> Zoom</span><span><kbd>Sol tık</kbd> Ateş</span><span><kbd>Space</kbd> Nefes tut</span><span><kbd>M</kbd> Ses</span></p>
+        <p className="controls-note"><span><kbd>WASD</kbd> Hareket</span><span><kbd>E</kbd> Zıpla</span><span><kbd>R</kbd> Çömel / yat / kalk</span><span><kbd>Sağ tık</kbd> Dürbün</span><span><kbd>Tekerlek</kbd> Zoom</span><span><kbd>Sol tık</kbd> Ateş</span><span><kbd>Space</kbd> Nefes tut</span><span><kbd>M</kbd> Ses</span></p>
       </section>
     </main>
   );
