@@ -10,6 +10,7 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 
 - **Tek kişilik** seçiliyken haritayı ve tüfeğini seç. **Tek kişilik oyna** düğmesine basıp oyun ekranına tıkla. Karşıdaki hareketli rakibi namlu parlamasından ve atış sesinden bul. Esc ile duraklatabilir veya ana menüye dönebilirsin. Oda ekranında **Tek kişilik · Odadan çık** ile tek kişilik menüye geçebilirsin.
 - **Arkadaşla oyna** bölümünde oda kurup bağlantıyı paylaş. Arkadaşın bağlandığında düelloyu başlat.
+- Her turun ilk 3 saniyesinde hareket edebilir ve nişan alabilirsin. Geri sayım bitince ateş edebilirsin.
 - Kartlarda güç, atış hızı ve sekme 3 üzerinden gösterilir. Ağır en yüksek hasarı verir, Seri en sık ateş eder.
 - Üç harita: Kanyon, Dağ Geçidi, Sanayi Bölgesi.
 - Kanyon’da başlangıç noktaları arası 500 metre. İki taraf da aynı kayalık araziye sahip. Yan rüzgâr her turda 5–10 m/s aralığında seçilir. Kayaların sana bakan eğimli yüzünden yürüyerek yukarı çıkabilir, alçak taşların üstüne E ile zıplayabilirsin. Sırtlar ve vadi tabanı mermilerin yolunu keser.

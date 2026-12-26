@@ -26,6 +26,7 @@ type Props = {
 type Pose = { x: number; z: number; yaw: number };
 const zoneNames: Record<Zone,string> = {head:"Kafa",body:"Gövde",arm:"Kol",leg:"Bacak"};
 type Bullet = { pos: THREE.Vector3; vel: THREE.Vector3; owner: number; weapon: WeaponId; tracer: Tracer; ttl: number; authoritative: boolean; passed: boolean };
+const OPENING_SECONDS = 3;
 type Hud = { hp: [number, number]; scores: [number, number]; round: number; seconds: number; wind: number; distance: number; aimed: boolean; zoom: number; notice: string; overlay: string; running: boolean; finished: boolean };
 
 function startDistance(map: MapId) {
@@ -100,6 +101,8 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       finished: false,
       shotsLeft: gun.shotsPerCycle,
       readyAt: 0,
+      fireUnlockAt: 0,
+      countdown: 0,
       timeAccum: 0,
       poseAccum: 0,
       aim: false,
@@ -297,8 +300,9 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       pitch = startingPitch;
       updateAvatar(0);
       updateAvatar(1);
-      updateHud({ overlay: `${round}. tur` });
-      setTimeout(() => { if (!disposed) setHud((current) => ({ ...current, overlay: "" })); }, 1400);
+      state.fireUnlockAt = performance.now() + OPENING_SECONDS * 1000;
+      state.countdown = OPENING_SECONDS;
+      updateHud({ overlay: `Atışa ${OPENING_SECONDS} sn` });
     };
     const endRound = (winner: number | null) => {
       if (!isHost || !state.running) return;
@@ -335,7 +339,8 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     };
 
     const addBullet = (owner: number, origin: number[], aim: number[], authoritative: boolean) => {
-      if (!state.running) return;
+      // The host also rejects early shots arriving from the other player.
+      if (!state.running || (authoritative && performance.now() < state.fireUnlockAt)) return;
       const gun = WEAPONS[guns[owner]];
       const pos = new THREE.Vector3(origin[0], origin[1], origin[2]);
       const vel = new THREE.Vector3(aim[0], aim[1], aim[2]).normalize();
@@ -426,7 +431,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     const shoot = () => {
       if (!state.running || (document.pointerLockElement !== renderer.domElement && !fallbackLook)) return;
       const now = performance.now();
-      if (now < state.readyAt) return;
+      if (now < state.fireUnlockAt || now < state.readyAt) return;
       state.shotsLeft--;
       if (state.shotsLeft === 0) {
         state.readyAt = now + gun.interval * 1000;
@@ -573,7 +578,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       bot.yaw = Math.atan2(bot.x-poses[0].x,bot.z-poses[0].z);
       if (terrainAt) movement[1].height = movement[1].ground = terrainAt(bot.x,bot.z);
       updateAvatar(1);
-      if (hunter.nextShot > 0 || Math.hypot(move,moveZ)>0.1) return;
+      if (performance.now() < state.fireUnlockAt || hunter.nextShot > 0 || Math.hypot(move,moveZ)>0.1) return;
       const origin = new THREE.Vector3(bot.x,movement[1].height+1.62,bot.z);
       const aim = avatars[local].parts[1].getWorldPosition(new THREE.Vector3()).sub(origin);
       const range = aim.length();
@@ -607,6 +612,14 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     const render = (now: number) => {
       if (disposed) return;
       const paused = solo && (!hasControl() || document.hidden);
+      if (state.running && state.countdown > 0) {
+        if (paused) state.fireUnlockAt += Math.max(0, now - lastFrame);
+        const seconds = Math.min(OPENING_SECONDS, Math.max(0, Math.ceil((state.fireUnlockAt - performance.now()) / 1000)));
+        if (seconds !== state.countdown) {
+          state.countdown = seconds;
+          setHud(current => ({ ...current, overlay: seconds ? `Atışa ${seconds} sn` : "" }));
+        }
+      }
       const dt = paused ? 0 : Math.min((now - lastFrame) / 1000, 0.05);
       lastFrame = now;
       const oldX = poses[local].x, oldZ = poses[local].z;
@@ -855,7 +868,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         {hits.taken && <span className="hit-taken">{hits.taken}</span>}
         {!hits.dealt && !hits.taken && hud.notice && <span>{hud.notice}</span>}
       </div>
-      {hud.overlay && <div className="round-overlay">{hud.overlay}</div>}
+      {hud.overlay && <div className={hud.running ? "round-overlay countdown" : "round-overlay"}>{hud.overlay}</div>}
       {hud.finished && role === "host" && <button className="rematch-button" onClick={() => rematchRef.current()}>Yeni maç</button>}
       {hud.finished && role === "guest" && <div className="rematch-wait">Yeni maç için oda sahibi bekleniyor</div>}
       {!locked && !hud.finished && <div className="lock-overlay"><div><strong>Oynamak için ekrana tıkla</strong>
