@@ -42,6 +42,14 @@ function randomWind(map: MapId) {
   return Math.round(value * 10) / 10 * (Math.random() < 0.5 ? -1 : 1);
 }
 
+const portfolio = "https://atamuratkalkan.art";
+function setGameUrl(path: string) {
+  history.replaceState(null, "", path);
+  if (window.parent !== window) {
+    window.parent.postMessage({type: "duello-route", search: location.search}, portfolio);
+  }
+}
+
 export default function Home() {
   const [solo, setSolo] = useState(true);
   const [sound, setSound] = useState(true);
@@ -202,7 +210,7 @@ export default function Home() {
       const next = await roomApi({ action: "create" }) as Room;
       if (request !== roomRequest.current) return;
       sessionStorage.setItem("duel-room", JSON.stringify(next));
-      history.replaceState(null, "", `/?oda=${next.code}`);
+      setGameUrl(`/?oda=${next.code}`);
       setRoom(next);
     } catch (error) { if (request === roomRequest.current) setStatus(error instanceof Error ? error.message : "Oda açılamadı."); }
   }
@@ -219,7 +227,7 @@ export default function Home() {
       const next = await roomApi({ action: "join", code, token: prior?.code === code ? prior.token : undefined }) as Room;
       if (request !== roomRequest.current) return;
       sessionStorage.setItem("duel-room", JSON.stringify(next));
-      history.replaceState(null, "", `/?oda=${next.code}`);
+      setGameUrl(`/?oda=${next.code}`);
       setRoom(next);
     } catch (error) { if (request === roomRequest.current) setStatus(error instanceof Error ? error.message : "Odaya girilemedi."); }
   }
@@ -227,12 +235,22 @@ export default function Home() {
   function selectSolo() {
     roomRequest.current++;
     if (room) sessionStorage.removeItem("duel-room");
-    history.replaceState(null, "", "/?mod=tek");
+    setGameUrl("/?mod=tek");
     setRoom(null);
     setConnected(false);
     setInviteCode("");
     setStatus("");
     setSolo(true);
+  }
+
+  async function copyInvite(code: string) {
+    const link = `${portfolio}/duello/?oda=${encodeURIComponent(code)}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      setStatus("Davet bağlantısı kopyalandı.");
+    } catch {
+      window.prompt("Davet bağlantısını kopyala", link);
+    }
   }
 
   function startMatch() {
@@ -247,7 +265,8 @@ export default function Home() {
 
   function leave() {
     sessionStorage.removeItem("duel-room");
-    location.href = "/";
+    setGameUrl("/");
+    location.reload();
   }
 
   function toggleSound() {
@@ -267,7 +286,7 @@ export default function Home() {
         </header>
         <div className="modes">
           <button aria-pressed={!room && solo} onClick={selectSolo}><UserRound/>{room ? "Tek kişilik · Odadan çık" : "Tek kişilik"}</button>
-          <button aria-pressed={!!room || !solo} onClick={()=>{if (solo) history.replaceState(null, "", "/"); setSolo(false);}}><UsersRound/>Arkadaşla oyna</button>
+          <button aria-pressed={!!room || !solo} onClick={()=>{if (solo) setGameUrl("/"); setSolo(false);}}><UsersRound/>Arkadaşla oyna</button>
         </div>
         <div className="setup-grid">
           <label>İsmin<input value={name} maxLength={24} onChange={(event) => setName(event.target.value)} /></label>
@@ -293,7 +312,7 @@ export default function Home() {
         ) : (
           <div className="room-box">
             <div className="room-code"><span>ODA KODU</span><strong>{room.code}</strong></div>
-            <button onClick={() => { void navigator.clipboard.writeText(location.href); setStatus("Davet bağlantısı kopyalandı."); }}>Bağlantıyı kopyala</button>
+            <button onClick={() => void copyInvite(room.code)}>Bağlantıyı kopyala</button>
             <p>{connected ? `${remoteName} bağlandı` : status}</p>
             {!connected && (status.includes("kurulamadı") || status.includes("koptu")) && <button onClick={room.role === "host" ? createRoom : leave}>{room.role === "host" ? "Yeni oda aç" : "Ana menüye dön"}</button>}
           </div>
