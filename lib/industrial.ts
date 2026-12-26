@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-export const YARD_DISTANCE = 180;
+export const YARD_DISTANCE = 125;
 export const MAX_ROOF = 6;
 export type Block = { x:number; z:number; w:number; d:number; top:number };
 type Box = (x:number, y:number, z:number, w:number, h:number, d:number, color:number, solid?:boolean) => THREE.Mesh;

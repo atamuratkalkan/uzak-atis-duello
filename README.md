@@ -12,9 +12,9 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 - **Arkadaşla oyna** bölümünde oda kurup bağlantıyı paylaş. Arkadaşın bağlandığında düelloyu başlat.
 - Kartlarda güç, atış hızı ve sekme 3 üzerinden gösterilir. Ağır en yüksek hasarı verir, Seri en sık ateş eder.
 - Üç harita: Kanyon, Dağ Geçidi, Sanayi Bölgesi.
-- Kanyon’da iki taraf da aynı kayalık araziye sahip. Yan rüzgâr her turda 5–10 m/s aralığında seçilir. Kayaların sana bakan eğimli yüzünden yürüyerek yukarı çıkabilir, alçak taşların üstüne E ile zıplayabilirsin. Sırtlar ve vadi tabanı mermilerin yolunu keser.
-- Dağ Geçidi’nde iki taraf aynı yükseklikte, 620 metre arayla başlar. İki oyuncu da beyaz kar kamuflajı giyer. Her turda 10–16 m/s yan rüzgâr eser. Sırtlara yürüyerek çık, çukurlarda gizlen. Rakibin hareketini ve namlu parlamasını izle. Dürbünden mesafeyi ve rüzgârı kontrol et.
-- Sanayi Bölgesi’nde başlangıç noktaları arası 360 metre. İki tarafta da altı ev var. Sarı kenarlı dış merdivenlerden yürüyerek çatıya çıkabilir, çatıdaki ve sokaktaki küçük kasaların arkasına sığınabilirsin.
+- Kanyon’da başlangıç noktaları arası 500 metre. İki taraf da aynı kayalık araziye sahip. Yan rüzgâr her turda 5–10 m/s aralığında seçilir. Kayaların sana bakan eğimli yüzünden yürüyerek yukarı çıkabilir, alçak taşların üstüne E ile zıplayabilirsin. Sırtlar ve vadi tabanı mermilerin yolunu keser.
+- Dağ Geçidi’nde iki taraf aynı yükseklikte, 700 metre arayla başlar. İki oyuncu da beyaz kar kamuflajı giyer. Her turda 10–16 m/s yan rüzgâr eser. Sırtlara yürüyerek çık, çukurlarda gizlen. Rakibin hareketini ve namlu parlamasını izle. Dürbünden mesafeyi ve rüzgârı kontrol et.
+- Sanayi Bölgesi’nde başlangıç noktaları arası 250 metre. İki tarafta da altı ev var. Sarı kenarlı dış merdivenlerden yürüyerek çatıya çıkabilir, çatıdaki ve sokaktaki küçük kasaların arkasına sığınabilirsin.
 - Mermi çıkış hızı Ağır’da 1.600 m/s, Dengeli’de 1.100 m/s ve Seri’de 900 m/s. Ağır en fazla, Dengeli orta düzeyde, Seri çok az seker. Seri yarı otomatiktir. Her tıklamada bir mermi atar. İlk üç atışı peş peşe yapabilirsin. Üçüncü atışın ardından 1,5 saniye beklersin. Can göstergesinin altında kalan atış sayısını ve bekleme süresini görebilirsin.
 - Rakibe verdiğin hasar yeşil, aldığın hasar kırmızı yazıyla görünür.
 - 100 can, 3 dakikalık turlar, 3 tur galibiyetine ulaşan oyuncu maçı kazanır.

@@ -29,7 +29,7 @@ type Bullet = { pos: THREE.Vector3; vel: THREE.Vector3; owner: number; weapon: W
 type Hud = { hp: [number, number]; scores: [number, number]; round: number; seconds: number; wind: number; distance: number; aimed: boolean; zoom: number; notice: string; overlay: string; running: boolean; finished: boolean };
 
 function startDistance(map: MapId) {
-  return map === "mountain" ? 310 : map === "industrial" ? YARD_DISTANCE : 250;
+  return map === "mountain" ? 350 : map === "industrial" ? YARD_DISTANCE : 250;
 }
 
 function makePlayer(color: number, hidden: boolean, winter: boolean) {
