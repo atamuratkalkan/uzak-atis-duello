@@ -68,6 +68,7 @@ export default function Home() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("harita") === "sanayi") setMap("industrial");
+    if (params.get("harita") === "dag") setMap("mountain");
     const code = params.get("mod") === "tek" ? null : params.get("oda");
     if (code) {
       if (/^(?:[0-9]{4}|[A-HJ-NP-Z2-9]{8})$/i.test(code)) setInviteCode(code.toUpperCase());

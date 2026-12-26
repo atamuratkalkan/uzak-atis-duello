@@ -23,12 +23,11 @@ export const MAPS: Record<MapId, {
   name: string;
   description: string;
   wind: [number, number];
-  highSide: number;
   colors: { sky: number; ground: number; floor: number; cover: number; accent: number };
 }> = {
-  canyon: { name: "Kanyon", description: "Kayalık sırtlar · yan rüzgâr", wind: [5, 10], highSide: 0, colors: { sky: 0xb5dce2, ground: 0xba9672, floor: 0x915442, cover: 0x7b5a40, accent: 0xe6c291 } },
-  mountain: { name: "Dağ Geçidi", description: "Yükseklik · uzun menzil", wind: [2, 6], highSide: 32, colors: { sky: 0x9fc4df, ground: 0xa9b6b9, floor: 0x667d87, cover: 0x596f7a, accent: 0xe8eef0 } },
-  industrial: { name: "Sanayi Bölgesi", description: "Çatılar, 360 m · siperler", wind: [1, 4], highSide: 0, colors: { sky: 0xb3ccd2, ground: 0x96988b, floor: 0x5f6866, cover: 0x555d58, accent: 0xd2b477 } },
+  canyon: { name: "Kanyon", description: "Kayalık sırtlar · yan rüzgâr", wind: [5, 10], colors: { sky: 0xb5dce2, ground: 0xba9672, floor: 0x915442, cover: 0x7b5a40, accent: 0xe6c291 } },
+  mountain: { name: "Dağ Geçidi", description: "Kar kamuflajı · güçlü rüzgâr", wind: [10, 16], colors: { sky: 0xe0edf8, ground: 0xdbe5ed, floor: 0xb1cadd, cover: 0xa1b4cd, accent: 0x87abc6 } },
+  industrial: { name: "Sanayi Bölgesi", description: "Çatılar, 360 m · siperler", wind: [1, 4], colors: { sky: 0xb3ccd2, ground: 0x96988b, floor: 0x5f6866, cover: 0x555d58, accent: 0xd2b477 } },
 };
 
 export type GameMessage = { type: string; [key: string]: unknown };
