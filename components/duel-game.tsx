@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Match } from "../app/page";
 import { BASE_FOV, ScopeZoom, tickSpacing, baseZoom, zoomLabel } from "../lib/scope";
+import { Hunter } from "../lib/hunter";
 import { Breath } from "../lib/breath";
 import { Tracer, tracerTexture } from "../lib/tracer";
 import { DuelSound, type Surface } from "../lib/duel-sound";
@@ -192,7 +193,13 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     flash.visible = false;
     scene.add(flash);
     let flashTime = 0;
-    const hunter = {nextShot: 7, nextMove: 4, goal: 0, goalZ: -distance, attempts: 0};
+    const clearSight = (eye: THREE.Vector3, target: THREE.Vector3) => {
+      raycaster.set(eye, direction.copy(target).sub(eye).normalize());
+      raycaster.far = eye.distanceTo(target);
+      return !raycaster.intersectObjects(coverMeshes,false).length;
+    };
+    const hunter = solo ? new Hunter(map, distance, WEAPONS[guns[1]].interval,
+      terrainAt ?? ((x,z) => floorAt(coverBoxes,x,z)), clearSight) : null;
 
     const updateHud = (extra: Partial<Hud> = {}) => {
       setHud({
@@ -282,13 +289,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       clearBullets();
       poses[0] = { x: 0, z: distance, yaw: 0 };
       poses[1] = { x: 0, z: -distance, yaw: Math.PI };
-      if (solo) {
-        hunter.goalZ = -distance;
-        hunter.goal = poses[1].x = (Math.random()-0.5)*(map === "industrial" ? 3.4 : 7);
-        hunter.nextShot = 6 + Math.random()*2;
-        hunter.nextMove = 4;
-        hunter.attempts = 0;
-      }
+      hunter?.reset(poses[1],movement[1]);
       if (terrainAt) {
         poses.forEach(({x,z},p) => {
           movement[p].ground = movement[p].height = terrainAt(x,z);
@@ -364,6 +365,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       audio.impact(surface,point.distanceTo(camera.position),panAt(point));
       if (zone) {
         const victim = 1 - bullet.owner;
+        if (victim === 1) hunter?.hit();
         const amount = WEAPONS[bullet.weapon].damage[zone];
         state.hp[victim] = Math.max(0, state.hp[victim] - amount);
         updateHud();
@@ -551,54 +553,22 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         updateAvatar(local);
       }
     };
-    const updateHunter = (dt: number) => {
-      const bot = poses[1];
-      hunter.nextMove -= dt;
-      hunter.nextShot -= dt;
-      if (hunter.nextMove <= 0) {
-        const side = Math.random() < 0.5 ? -1 : 1;
-        hunter.goal = THREE.MathUtils.clamp(bot.x + side*(5+Math.random()*10),-32,32);
-        if (Math.abs(hunter.goal-bot.x)<2) hunter.goal = bot.x - side*9;
-        // Return through the central lane instead of staying behind a row of houses.
-        if (map === "industrial" && Math.abs(bot.x)>2) hunter.goal = (Math.random()-0.5)*3.4;
-        if (map === "canyon" && Math.abs(bot.x)>4) hunter.goal = (Math.random()-0.5)*7;
-        if (winter) {
-          // Alternate the open saddle with the two climbable ridges.
-          const flank = Math.abs(bot.x) < 7;
-          hunter.goal = flank ? (side === 1 ? 18 : -20) : (Math.random()-0.5)*7;
-          hunter.goalZ = -distance + (flank ? (side === 1 ? 16 : 20) : 0);
-        }
-        hunter.nextMove = (winter ? 9 : 5) + Math.random()*4;
+    const observePlayer = (eye: THREE.Vector3) => {
+      for (const part of [avatars[0].parts[1], avatars[0].parts[0]]) {
+        const point = part.getWorldPosition(new THREE.Vector3());
+        if (clearSight(eye,point)) return point;
       }
-      const move = hunter.goal-bot.x;
-      const moveZ = hunter.goalZ - bot.z;
-      const stride = Math.min(1,dt*4.7/Math.max(0.001,Math.hypot(move,moveZ)));
-      bot.x += move*stride;
-      bot.z += moveZ*stride;
-      bot.yaw = Math.atan2(bot.x-poses[0].x,bot.z-poses[0].z);
-      if (terrainAt) movement[1].height = movement[1].ground = terrainAt(bot.x,bot.z);
-      updateAvatar(1);
-      if (performance.now() < state.fireUnlockAt || hunter.nextShot > 0 || Math.hypot(move,moveZ)>0.1) return;
-      const origin = new THREE.Vector3(bot.x,movement[1].height+1.62,bot.z);
-      const aim = avatars[local].parts[1].getWorldPosition(new THREE.Vector3()).sub(origin);
+    };
+    const hunterShot = (origin: THREE.Vector3, target: THREE.Vector3) => {
+      const aim = target.clone().sub(origin);
       const range = aim.length();
-      raycaster.set(origin,aim.clone().normalize());
-      raycaster.far = range;
-      if (raycaster.intersectObjects(coverMeshes,false).length) {
-        hunter.nextShot = 0.65;
-        hunter.nextMove = Math.min(hunter.nextMove,0.45);
-        return;
-      }
       // The hunter estimates drop and drift, then fires a normal simulated round.
       const gun = WEAPONS[guns[1]];
       const flight = Math.expm1(gun.drag*range)/(gun.drag*gun.speed);
-      const spread = hunter.attempts === 0 ? 2.5 : 0.65+Math.random()*0.85;
+      const spread = hunter?.attempts === 0 ? 2.5 : 0.65+Math.random()*0.85;
       aim.x += (Math.random()*2-1)*spread - state.wind*(flight-range/gun.speed);
       aim.y += 4.905*flight*flight*(1-gun.drag*range/3) - range*9.81*300/(2*gun.speed**2) + (Math.random()-0.5)*spread;
       addBullet(1,origin.toArray(),aim.normalize().toArray(),true);
-      hunter.attempts++;
-      hunter.nextShot = 4 + Math.random()*2.8;
-      hunter.nextMove = 1.6 + Math.random()*2;
     };
     const updateDistance = () => {
       camera.getWorldDirection(direction);
@@ -624,7 +594,10 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       lastFrame = now;
       const oldX = poses[local].x, oldZ = poses[local].z;
       updateMovement(dt);
-      if (solo && !paused && state.running) updateHunter(dt);
+      if (hunter && !paused && state.running) {
+        hunter.step(dt,poses[1],movement[1],performance.now() >= state.fireUnlockAt,observePlayer,hunterShot);
+        updateAvatar(1);
+      }
       const offset = state.aim && state.running ? breath.sample(now) : null;
       camera.rotation.y = yaw + (offset?.x ?? 0);
       camera.rotation.x = pitch + (offset?.y ?? 0);

@@ -295,7 +295,7 @@ export default function Home() {
         <h2>Tüfeğini seç</h2>
         <RifleCards value={weapon} choose={setWeapon}/>
         {!room && solo ? <>
-          <p className="mode-hint">Avcıya karşı oyna. Namlusunun parlamasını izle, atış sesini dinle. 3 tur kazanan maçı alır.</p>
+          <p className="mode-hint">Avcı 2.0 siper değiştirir. Namlu parlamasını izle, bir sonraki çıkışını yakala. 3 tur kazanan maçı alır.</p>
           <button className="primary-button solo-start" onClick={() => setMatch({
             map, wind: randomWind(map), round: 1, scores: [0,0], weapons: [weapon,"balanced"], names: [name.trim() || "Oyuncu","Avcı"],
           })}><Play size={17} fill="currentColor"/> Tek kişilik oyna</button>

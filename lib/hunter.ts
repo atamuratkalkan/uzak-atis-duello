@@ -1,0 +1,221 @@
+import * as THREE from "three";
+import type { MapId } from "./duel-config";
+import type { Movement } from "./posture";
+
+type Point = [x: number, advance: number];
+type Cover = { hide: Point; peek: Point[]; prone?: boolean; gate?: Point };
+type Phase = "hide" | "approach" | "aim" | "withdraw" | "relocate";
+type Pose = { x: number; z: number; yaw: number };
+
+// Metres relative to the hunter's spawn. Gates lead around stairs, crates
+// and steep sandstone faces. Moving out and back uses the same clear path.
+const alley: Point = [0, 12];
+const street: Point = [0, 4];
+const wash: Point = [0, 4];
+export const positions: Record<MapId, Cover[]> = {
+  industrial: [
+    { hide: [3.2,5.5], peek: [[3.2,5.5],[1.45,5.4]], prone: true, gate: street },
+    { hide: [-4,8.5], peek: [[-4,8.5],[-1.7,8.3]], prone: true, gate: street },
+    { hide: [8.2,10], peek: [[4.1,10],[2.6,10.5]], gate: alley },
+    { hide: [-8.6,12.5], peek: [[-4.8,12.5],[-3.1,12.5]], gate: alley },
+  ],
+  canyon: [
+    { hide: [-8.6,4], peek: [[-5,3],[-4,5]] },
+    { hide: [6.4,2], peek: [[3.4,2],[2.7,4.7]] },
+    { hide: [0,11], peek: [[0,11],[1.6,10.5]], prone: true, gate: wash },
+    { hide: [-11.4,4], peek: [[-14.4,5],[-15.4,2.6]] },
+    { hide: [-1.8,14], peek: [[-1.8,14],[-0.5,13.5]], prone: true, gate: wash },
+  ],
+  mountain: [
+    { hide: [-9,1], peek: [[-5.8,2],[-5.2,-1]] },
+    { hide: [9,1], peek: [[5,3],[4.4,0]] },
+    { hide: [-13,7], peek: [[-12,12],[-9,12]] },
+    { hide: [13,5], peek: [[12,10],[9,11]] },
+    { hide: [18,7], peek: [[18,12],[16,12.5]] },
+    { hide: [-20,8], peek: [[-20,14.5],[-17,14]] },
+  ],
+};
+
+const between = (a:number,b:number) => a + (b-a)*Math.random();
+const pick = <T,>(items:T[]) => items[Math.floor(Math.random()*items.length)];
+const separation = (a:Point,b:Point) => Math.hypot(a[0]-b[0],a[1]-b[1]);
+
+export class Hunter {
+  private readonly spots: Cover[];
+  private spot: Cover;
+  private previous?: Cover;
+  private phase: Phase = "hide";
+  private path: Point[] = [];
+  private timer = 0;
+  private pace = 0;
+  private cooldown = 0;
+  private checkIn = 0;
+  private seenFor = 0;
+  private aimTime = 0;
+  private retreatDelay = 0;
+  private lastPeek?: Point;
+  private lastSeen?: THREE.Vector3;
+  private sight?: THREE.Vector3;
+  private feint = false;
+  private changeCover = false;
+  attempts = 0;
+
+  constructor(map:MapId, private distance:number, private shotInterval:number,
+    private floor:(x:number,z:number)=>number,
+    private clear:(from:THREE.Vector3,to:THREE.Vector3)=>boolean) {
+    this.spots = positions[map];
+    this.spot = pick(this.spots);
+  }
+
+  reset(bot:Pose, move:Movement) {
+    const opening = this.spots.filter(s => s !== this.spot && Math.abs(s.hide[0]) <= 10);
+    this.spot = pick(opening);
+    this.previous = undefined;
+    this.lastPeek = this.lastSeen = this.sight = undefined;
+    this.phase = "hide";
+    this.path = [];
+    this.attempts = this.cooldown = this.retreatDelay = 0;
+    this.changeCover = this.feint = false;
+    this.timer = between(2.8,3.7);
+    bot.x = this.spot.hide[0];
+    bot.z = this.spot.hide[1]-this.distance;
+    move.height = move.ground = this.floor(bot.x,bot.z);
+    move.stance = move.bend = this.spot.prone ? 2 : 1;
+  }
+
+  private eye([x,advance]:Point,height:number) {
+    const z = advance-this.distance;
+    return new THREE.Vector3(x,this.floor(x,z)+height,z);
+  }
+
+  private relocate() {
+    // Use the last sighting, never the player's hidden position, to evaluate cover.
+    const options = this.spots.filter(s => s !== this.spot && s !== this.previous);
+    const score = (s:Cover) => {
+      let value = Math.random()*2 - separation(s.hide,this.spot.hide)/22;
+      if (this.lastSeen) {
+        if (this.clear(this.eye(s.hide,s.prone ? 0.66 : 1.44),this.lastSeen)) value -= 2;
+        if (!s.peek.some(p => this.clear(this.eye(p,1.62),this.lastSeen!))) value -= 1;
+      }
+      return value;
+    };
+    const next = options.map(s=>({s,value:score(s)})).sort((a,b)=>b.value-a.value)[0].s;
+    this.path = [];
+    if (this.spot.gate) this.path.push(this.spot.gate);
+    if (next.gate && next.gate !== this.spot.gate) this.path.push(next.gate);
+    this.path.push(next.hide);
+    this.previous = this.spot;
+    this.spot = next;
+    this.pace = between(5.2,7.7);
+    this.phase = "relocate";
+  }
+
+  private withdraw(delay:number) {
+    this.phase = "withdraw";
+    this.retreatDelay = delay;
+    this.path = [this.spot.hide];
+    this.sight = undefined;
+  }
+
+  hit() {
+    this.changeCover = true;
+    if (this.phase === "aim" || this.phase === "approach") this.withdraw(between(0.07,0.19));
+    if (this.phase === "hide") this.timer = Math.min(this.timer,0.35);
+  }
+
+  private walk(bot:Pose,move:Movement,dt:number,speed:number) {
+    if (!this.path.length) return true;
+    const [x,z] = this.path[0];
+    const dx=x-bot.x, dz=z-this.distance-bot.z;
+    const length=Math.hypot(dx,dz);
+    const pace = speed * (1 - 0.32 * move.bend);
+    const stride=Math.min(1,dt*pace/Math.max(length,0.00001));
+    bot.x += dx*stride;
+    bot.z += dz*stride;
+    move.height = move.ground = this.floor(bot.x,bot.z);
+    if (stride===1 || length<0.001) this.path.shift();
+    return !this.path.length;
+  }
+
+  // Called on active game frames only. Looking, firing and moving all use
+  // the same body pose and scene geometry as a human opponent.
+  step(dt:number, bot:Pose, move:Movement, unlocked:boolean,
+    observe:(eye:THREE.Vector3)=>THREE.Vector3|undefined,
+    fire:(eye:THREE.Vector3,target:THREE.Vector3)=>void) {
+    this.timer -= dt;
+    this.cooldown -= dt;
+    move.step(dt);
+    const hideStance = this.spot.prone ? 2 : 1;
+    switch (this.phase) {
+      case "hide": {
+        move.stance = hideStance;
+        if (this.timer>0 || !unlocked) break;
+        if (this.changeCover) {
+          this.changeCover=false;
+          this.relocate();
+          break;
+        }
+        const alternatives=this.spot.peek.filter(p=>!this.lastPeek || separation(p,this.lastPeek)>1);
+        const choices=alternatives.length ? alternatives : this.spot.peek;
+        const visible=this.lastSeen && choices.filter(p=>this.clear(this.eye(p,1.62),this.lastSeen!));
+        this.lastPeek=pick(visible?.length ? visible : choices);
+        this.path=[this.lastPeek];
+        this.pace=between(3.4,5.8);
+        this.phase="approach";
+        this.feint = this.attempts>0 && Math.random()<0.13;
+        break;
+      }
+      case "approach":
+        move.stance=0;
+        if (this.walk(bot,move,dt,this.pace) && move.bend===0) {
+          this.phase="aim";
+          this.aimTime=between(0.82,1.56);
+          this.timer=this.feint ? between(0.24,0.46) : this.aimTime+0.55;
+          this.seenFor=this.checkIn=0;
+          this.sight=undefined;
+        }
+        break;
+      case "aim": {
+        this.checkIn-=dt;
+        const eye=new THREE.Vector3(bot.x,move.height+1.62,bot.z);
+        if (this.checkIn<=0) {
+          this.checkIn=0.105;
+          const target=observe(eye);
+          if (!target) this.seenFor=0;
+          else this.lastSeen=target;
+          this.sight=target;
+        }
+        if (this.sight) this.seenFor+=dt;
+        if (!this.feint && unlocked && this.cooldown<=0 && this.sight && this.seenFor>=this.aimTime) {
+          // A final visibility check stops a shot if the player ducked away.
+          if (observe(eye)) {
+            fire(eye,this.sight);
+            this.attempts++;
+            this.cooldown=this.shotInterval;
+          }
+          this.withdraw(between(0.08,0.21));
+        } else if (this.timer<=0) this.withdraw(0);
+        break;
+      }
+      case "withdraw":
+        this.retreatDelay-=dt;
+        if (this.retreatDelay>0) break;
+        move.stance=hideStance;
+        if (this.walk(bot,move,dt,7.8) && move.bend===hideStance) {
+          this.phase="hide";
+          this.timer=between(0.55,1.25);
+          this.changeCover=true;
+        }
+        break;
+      case "relocate":
+        move.stance=0;
+        if (this.walk(bot,move,dt,this.pace)) {
+          move.stance=hideStance;
+          this.phase="hide";
+          this.timer=Math.random()<0.25 ? between(1.7,2.6) : between(0.62,1.35);
+        }
+    }
+    const focus=this.lastSeen;
+    bot.yaw=Math.atan2(bot.x-(focus?.x??0),bot.z-(focus?.z??this.distance));
+  }
+}

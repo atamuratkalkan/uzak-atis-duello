@@ -8,7 +8,7 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 
 ## Oynanış
 
-- **Tek kişilik** seçiliyken haritayı ve tüfeğini seç. **Tek kişilik oyna** düğmesine basıp oyun ekranına tıkla. Karşıdaki hareketli rakibi namlu parlamasından ve atış sesinden bul. Esc ile duraklatabilir veya ana menüye dönebilirsin. Oda ekranında **Tek kişilik · Odadan çık** ile tek kişilik menüye geçebilirsin.
+- **Tek kişilik** seçiliyken haritayı ve tüfeğini seç. **Tek kişilik oyna** düğmesine basıp oyun ekranına tıkla. Avcı 2.0 kayaların, kar sırtlarının ve kasaların arkasından çıkar. Bazen sadece bakıp geri çekilir. Namlu parlamasını izle ve bir sonraki çıkışını yakala. Esc ile duraklatabilir veya ana menüye dönebilirsin. Oda ekranında **Tek kişilik · Odadan çık** ile tek kişilik menüye geçebilirsin.
 - **Arkadaşla oyna** bölümünde oda kurup bağlantıyı paylaş. Arkadaşın bağlandığında düelloyu başlat.
 - Her turun ilk 3 saniyesinde hareket edebilir ve nişan alabilirsin. Geri sayım bitince ateş edebilirsin.
 - Kartlarda güç, atış hızı ve sekme 3 üzerinden gösterilir. Ağır en yüksek hasarı verir, Seri en sık ateş eder.
