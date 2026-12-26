@@ -7,15 +7,16 @@ export const WEAPONS: Record<WeaponId, {
   description: string;
   speed: number;
   drag: number;
-  interval: number;
+  shotsPerCycle: number;
+  interval: number; // Seconds to wait after the final shot of a cycle.
   scopeFov: number;
   maxZoom: number;
   recoil: number;
   damage: Record<Zone, number>;
 }> = {
-  heavy: { name: "Ağır", description: "Yüksek güç · güçlü sekme", speed: 1600, drag: 0.00023, interval: 3, scopeFov: 5.5, maxZoom: 28, recoil: 0.024, damage: { head: 85, body: 60, arm: 35, leg: 30 } },
-  balanced: { name: "Dengeli", description: "Kontrollü ve güvenilir", speed: 1100, drag: 0.0003, interval: 1.8, scopeFov: 6.2, maxZoom: 24, recoil: 0.012, damage: { head: 70, body: 45, arm: 25, leg: 20 } },
-  rapid: { name: "Seri", description: "Hızlı atış · düşük sekme", speed: 900, drag: 0.00039, interval: 0.55, scopeFov: 7.2, maxZoom: 20, recoil: 0.003, damage: { head: 50, body: 32, arm: 18, leg: 15 } },
+  heavy: { name: "Ağır", description: "Yüksek güç · güçlü sekme", speed: 1600, drag: 0.00023, shotsPerCycle: 1, interval: 3, scopeFov: 5.5, maxZoom: 32, recoil: 0.024, damage: { head: 85, body: 60, arm: 35, leg: 30 } },
+  balanced: { name: "Dengeli", description: "Kontrollü ve güvenilir", speed: 1100, drag: 0.0003, shotsPerCycle: 1, interval: 1.8, scopeFov: 6.2, maxZoom: 26, recoil: 0.012, damage: { head: 70, body: 45, arm: 25, leg: 20 } },
+  rapid: { name: "Seri", description: "3 atış · 1,5 sn bekleme", speed: 900, drag: 0.00039, shotsPerCycle: 3, interval: 1.5, scopeFov: 7.2, maxZoom: 20, recoil: 0.0006, damage: { head: 50, body: 32, arm: 18, leg: 15 } },
 };
 
 export const MAPS: Record<MapId, {

@@ -72,6 +72,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
   });
   const [locked, setLocked] = useState(false);
   const [hits, setHits] = useState({dealt:"", taken:""});
+  const [fireLabel, setFireLabel] = useState("");
   const [stanceLabel, setStanceLabel] = useState<string>(STANCES[0]);
   const [breathing, setBreathing] = useState(() => new Breath().sample(0));
 
@@ -94,7 +95,8 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     );
     const palette = MAPS[map].colors;
     const guns = initial.weapons;
-    const scope = new ScopeZoom(WEAPONS[guns[local]]);
+    const gun = WEAPONS[guns[local]];
+    const scope = new ScopeZoom(gun);
     const state = {
       hp: [100, 100] as [number, number],
       scores: [...initial.scores] as [number, number],
@@ -103,7 +105,8 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       wind: initial.wind,
       running: true,
       finished: false,
-      lastShot: -Infinity,
+      shotsLeft: gun.shotsPerCycle,
+      readyAt: 0,
       timeAccum: 0,
       poseAccum: 0,
       aim: false,
@@ -271,11 +274,22 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       breath.release(performance.now());
       setHud(current => current.aimed ? { ...current, aimed: false, zoom: 1 } : current);
     };
+    const updateFireLabel = (now: number) => {
+      if (gun.shotsPerCycle === 1) return;
+      const tenths = Math.min(gun.interval * 10, Math.ceil((state.readyAt - now) / 100));
+      if (tenths > 0) {
+        setFireLabel(`Bekle · ${(tenths / 10).toFixed(1).replace(".", ",")} sn`);
+      } else {
+        setFireLabel(`Atış · ${state.shotsLeft}/${gun.shotsPerCycle}`);
+      }
+    };
     const resetRound = (round: number, wind: number, scores: [number, number]) => {
       closeScope();
       clearHits();
       setHits({dealt:"", taken:""});
-      state.lastShot = -Infinity;
+      state.shotsLeft = gun.shotsPerCycle;
+      state.readyAt = 0;
+      updateFireLabel(performance.now());
       breath = new Breath();
       setBreathing(breath.sample(performance.now()));
       keys.clear();
@@ -439,10 +453,16 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
 
     const shoot = () => {
       if (!state.running || (document.pointerLockElement !== renderer.domElement && !fallbackLook)) return;
-      const now = performance.now() / 1000;
-      const gun = WEAPONS[guns[local]];
-      if (now - state.lastShot + 1e-9 < gun.interval) return;
-      state.lastShot = now;
+      const now = performance.now();
+      if (now < state.readyAt) return;
+      state.shotsLeft--;
+      if (state.shotsLeft === 0) {
+        state.readyAt = now + gun.interval * 1000;
+        state.shotsLeft = gun.shotsPerCycle;
+      } else {
+        state.readyAt = 0;
+      }
+      updateFireLabel(now);
       camera.getWorldDirection(direction);
       const origin = camera.position.toArray();
       const aim = direction.toArray();
@@ -627,6 +647,10 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       state.poseAccum += dt;
       if (state.poseAccum >= 0.05) {
         state.poseAccum = 0;
+        if (gun.shotsPerCycle > 1 && state.readyAt > 0 && state.running) {
+          if (now >= state.readyAt) state.readyAt = 0;
+          updateFireLabel(now);
+        }
         send({ type: "pose", pose: [poses[local].x, poses[local].z, yaw, movement[local].bend, movement[local].height] });
         if (offset) {
           updateDistance();
@@ -819,7 +843,9 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         <div className="game-timer">{mins}:{secs} <span>· {hud.round}. TUR</span></div>
       </div>
       <div className="health-panels">
-        <div className="health-panel"><span>CAN</span><strong>{hud.hp[local]}</strong><div className="health-track"><i style={{ width: `${hud.hp[local]}%` }} /></div><div className="stance">{stanceLabel}</div></div>
+        <div className="health-panel"><span>CAN</span><strong>{hud.hp[local]}</strong><div className="health-track"><i style={{ width: `${hud.hp[local]}%` }} /></div><div className="stance">{stanceLabel}</div>
+          {fireLabel && hud.running && <div className="fire-label">{fireLabel}</div>}
+        </div>
         <div className="enemy-health"><span>{initial.names[enemy]}</span><div className="health-track"><i style={{ width: `${hud.hp[enemy]}%` }} /></div></div>
       </div>
       {hud.aimed ? (
@@ -850,6 +876,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       {hud.finished && role === "host" && <button className="rematch-button" onClick={() => rematchRef.current()}>Yeni maç</button>}
       {hud.finished && role === "guest" && <div className="rematch-wait">Yeni maç için oda sahibi bekleniyor</div>}
       {!locked && !hud.finished && <div className="lock-overlay"><div><strong>Oynamak için ekrana tıkla</strong>
+        {initial.weapons[local] === "rapid" && <span>Her tık bir atış. Üç atıştan sonra 1,5 saniye bekle.</span>}
         {initial.map === "canyon" && <span>Kayaların eğimli yüzünden yürüyerek zirveye çık.</span>}
         {initial.map === "industrial" && <span>Sarı kenarlı merdivenlerden yürüyerek çatıya çık.</span>}
         <span>{solo ? "Sağ tıkla dürbünü aç · Karşıda Avcı’yı bul · Esc ile duraklat" : "Fare hareketiyle bak · ESC ile fareyi serbest bırak"}</span><button onClick={onLeave}>{solo ? "Ana menü" : "Odadan çık"}</button></div></div>}

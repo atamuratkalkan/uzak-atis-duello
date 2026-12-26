@@ -97,6 +97,7 @@ button:disabled{cursor:not-allowed;opacity:.45}
 .health-panel span,.enemy-health span{font-size:12px;letter-spacing:.1em;color:#c6d7db}
 .health-panel strong{margin-left:8px;font-size:22px}
 .health-panel .stance{margin-top:7px;font-size:13px;font-weight:600;color:#a7e6dd}
+.health-panel .fire-label{margin-top:5px;font-size:13px;font-weight:700;color:#ffca81;font-variant-numeric:tabular-nums}
 .health-track{height:6px;margin-top:8px;border-radius:9px;background:#40525a;overflow:hidden}
 .health-track i{display:block;height:100%;background:#e3bc7b;transition:width .25s}
 .enemy-health .health-track i{background:#7ed6df}

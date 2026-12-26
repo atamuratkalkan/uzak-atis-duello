@@ -14,7 +14,7 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 - Üç harita: Kanyon, Dağ Geçidi, Sanayi Bölgesi.
 - Kanyon’da iki taraf da aynı kayalık araziye sahip. Yan rüzgâr her turda 5–10 m/s aralığında seçilir. Kayaların sana bakan eğimli yüzünden yürüyerek yukarı çıkabilir, alçak taşların üstüne E ile zıplayabilirsin. Sırtlar ve vadi tabanı mermilerin yolunu keser.
 - Sanayi Bölgesi’nde başlangıç noktaları arası 360 metre. İki tarafta da altı ev var. Sarı kenarlı dış merdivenlerden yürüyerek çatıya çıkabilir, çatıdaki ve sokaktaki küçük kasaların arkasına sığınabilirsin.
-- Mermi çıkış hızı Ağır’da 1.600 m/s, Dengeli’de 1.100 m/s ve Seri’de 900 m/s. Ağır en fazla, Dengeli orta düzeyde, Seri çok az seker. Seri ile 0,55 saniyede bir ateş edebilirsin.
+- Mermi çıkış hızı Ağır’da 1.600 m/s, Dengeli’de 1.100 m/s ve Seri’de 900 m/s. Ağır en fazla, Dengeli orta düzeyde, Seri çok az seker. Seri yarı otomatiktir. Her tıklamada bir mermi atar. İlk üç atışı peş peşe yapabilirsin. Üçüncü atışın ardından 1,5 saniye beklersin. Can göstergesinin altında kalan atış sayısını ve bekleme süresini görebilirsin.
 - Rakibe verdiğin hasar yeşil, aldığın hasar kırmızı yazıyla görünür.
 - 100 can, 3 dakikalık turlar, 3 tur galibiyetine ulaşan oyuncu maçı kazanır.
 - Mermi uçuşu yerçekimi, karesel hava direnci ve rüzgârla güncellenir. Mermi yolunun her adımında nesnelerle kesişme kontrol edilir.
@@ -25,7 +25,7 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 
 WASD ile hareket et, fareyle bak, sağ tıkla dürbünü aç veya kapat, sol tıkla ateş et.
 
-Dürbün her açıldığında tüfeğin kendi büyütmesiyle başlar. Ağır yaklaşık 14,6×’ten 28×’e, Dengeli 12,9×’ten 24×’e, Seri 11,1×’den 20×’ye kadar yakınlaştırır. Fare tekerleğini yukarı çevirerek daha yakına bak, aşağı çevirerek ilk büyütmeye dön. Ateş ederken büyütme korunur. Dürbünü kapatınca, oyun odağını kaybedince veya tur değişince ek büyütme sıfırlanır.
+Dürbün her açıldığında tüfeğin kendi büyütmesiyle başlar. Ağır yaklaşık 14,6×’ten 32×’ye, Dengeli 12,9×’ten 26×’ya, Seri 11,1×’den 20×’ye kadar yakınlaştırır. Fare tekerleğini yukarı çevirerek daha yakına bak, aşağı çevirerek ilk büyütmeye dön. Ateş ederken büyütme korunur. Dürbünü kapatınca, oyun odağını kaybedince veya tur değişince ek büyütme sıfırlanır.
 
 E ile zıpla. R’ye bir kez basınca çömelirsin, ikinci basışta yüzüstü yatarsın, üçüncüde ayağa kalkarsın. Çömelince yavaşlarsın, yerde sürünürsün. Duruşunu can çubuğunun altında görebilirsin. Zıpladığında tuttuğun nefesi bırakırsın ve ayakta yere inersin.
 
