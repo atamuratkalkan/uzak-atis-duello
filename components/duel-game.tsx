@@ -130,6 +130,9 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     const keys = new Set<string>();
     let breath = new Breath();
     const bullets: Bullet[] = [];
+    // Keep simulation running after a lethal hit until return fire resolves.
+    const settling = () => state.hp[0] <= 0 || state.hp[1] <= 0;
+    let lastKill: Replay | undefined;
     const fading: Tracer[] = [];
     const textures = [tracerTexture(local === 0), tracerTexture(local === 1)];
     const coverMeshes: THREE.Object3D[] = [];
@@ -327,6 +330,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       movement.forEach((_,i) => { movement[i] = new Movement(); });
       setStanceLabel(STANCES[0]);
       lastDistance = 2*distance;
+      lastKill = undefined;
       state.hp = [100, 100];
       state.scores = [...scores] as [number, number];
       state.round = round;
@@ -370,7 +374,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       if (winner !== null) state.scores[winner]++;
       const finished = Math.max(...state.scores) >= 3;
       state.finished = finished;
-      const label = winner === null ? "Berabere" : `${initial.names[winner]} turu kazandı`;
+      const label = winner === null ? (state.hp.every(hp=>hp<=0) ? "Çifte ölüm · Berabere" : "Berabere") : `${initial.names[winner]} turu kazandı`;
       const display = finished ? `${initial.names[winner ?? 0]} maçı kazandı` : label;
       updateHud({ overlay: display });
       if(finished)setTotals(stats.slice());
@@ -403,7 +407,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
 
     const addBullet = (owner: number, origin: number[], aim: number[], authoritative: boolean) => {
       // The host also rejects early shots arriving from the other player.
-      if (!state.running || (authoritative && performance.now() < state.fireUnlockAt)) return;
+      if (!state.running || settling() || (authoritative && performance.now() < state.fireUnlockAt)) return;
       const gun = WEAPONS[guns[owner]];
       const pos = new THREE.Vector3(origin[0], origin[1], origin[2]);
       const vel = new THREE.Vector3(aim[0], aim[1], aim[2]).normalize();
@@ -428,6 +432,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       audio.impact(surface,point.distanceTo(camera.position),panAt(point));
       if (zone) {
         const victim = 1 - bullet.owner;
+        if (state.hp[victim] <= 0) return;
         const hunter = victim === 1 ? hunters[object.userData.actor - 1] : undefined;
         const amount = WEAPONS[bullet.weapon].damage[zone];
         const stat=stats[bullet.owner],range=point.distanceTo(new THREE.Vector3().fromArray(bullet.path[0]));
@@ -449,7 +454,9 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         updateHud();
         showDamage(victim, zone, amount);
         send({ type: "damage", victim, hp: state.hp[victim], amount, zone, point: point.toArray() });
-        if (state.hp[victim] <= 0) endRound(bullet.owner,{path:[...bullet.path,point.toArray()],time:bullet.elapsed,distance:range,zone,actor:object.userData.actor});
+        if (state.hp[victim] <= 0) {
+          lastKill = {path:[...bullet.path,point.toArray()],time:bullet.elapsed,distance:range,zone,actor:object.userData.actor};
+        }
       } else {
         const effect=object.userData.effect??(winter?"snow":surface==="metal"?"metal":"soil");
         fx.burst(point,effect);
@@ -521,9 +528,20 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
           bullets.splice(i, 1);
         }
       }
+      if (isHost && state.running && lastKill) {
+        const [a,b] = state.hp;
+        if (a<=0 && b<=0) endRound(null,lastKill);
+        else {
+          const defeated = a<=0 ? 0 : 1;
+          if (!bullets.some(bullet=>bullet.owner===defeated && bullet.authoritative)) {
+            endRound(1-defeated,lastKill);
+          }
+        }
+      }
     };
 
     const shoot = () => {
+      if (settling()) return;
       if(practice && camera.getWorldDirection(direction).z>-.68){notice("Hedefe dön");return}
       if (!state.running || (document.pointerLockElement !== renderer.domElement && !fallbackLook)) return;
       const now = performance.now();
@@ -626,7 +644,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       return movement[local].tryFloor(floorAt(coverBoxes,x,z));
     };
     const updateMovement = (dt: number) => {
-      if (!state.running || dt <= 0) return;
+      if (!state.running || state.hp[local]<=0 || dt <= 0) return;
       const move = movement[local];
       const changing = move.airborne || move.stance !== move.bend;
       if (move.step(dt)) {
@@ -727,7 +745,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       }
       const oldX = poses[local].x, oldZ = poses[local].z;
       updateMovement(dt);
-      if (solo && !paused && state.running) {
+      if (solo && !paused && state.running && state.hp[1]>0) {
         squadCooldown -= dt;
         const unlocked = performance.now() >= state.fireUnlockAt;
         for (const { actor, brain, hp } of hunters) {
@@ -736,7 +754,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
           brain.step(dt,poses[actor],movement[actor],unlocked,observePlayer,(eye,target) => {
             hunterShot(brain,eye,target);
             if (swarm) squadCooldown = 2.4 + Math.random()*1.6;
-          }, squadCooldown <= 0);
+          }, !settling() && squadCooldown <= 0);
           updateAvatar(actor);
         }
       }
@@ -789,7 +807,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
           setBreathing(offset);
         }
       }
-      if (isHost && state.running && !practice) {
+      if (isHost && state.running && !settling() && !practice) {
         state.timeAccum += dt;
         if (state.timeAccum >= 1) {
           state.timeAccum -= 1;
@@ -973,7 +991,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
   return (
     <main className="game-shell">
       <div className="game-canvas" ref={mountRef} />
-      {film ? <div className="film"><div>Son atış · {Math.round(film.distance)} m · {film.time.toFixed(2)} sn · {zoneNames[film.zone]}</div><button onClick={()=>skip.current()}>Geç · Space</button></div> : <>
+      {film ? <div className="film"><div>{hud.hp.every(hp=>hp<=0) ? "Çifte ölüm · Berabere" : "Son atış"} · {Math.round(film.distance)} m · {film.time.toFixed(2)} sn · {zoneNames[film.zone]}</div><button onClick={()=>skip.current()}>Geç · Space</button></div> : <>
       <div className="game-topbar">
         <div className="game-brand">◎ UZAK ATIŞ <span>{practice?"Poligon":MAPS[initial.map].name} {weather} · M {sound ? "Ses açık" : "Ses kapalı"}</span></div>
         {practice?<div className="game-score">{practice.metres} m · {practice.moving?"Hareketli":"Sabit"}</div>:<div className="game-score">{initial.names[0]} <strong>{hud.scores[0]} : {hud.scores[1]}</strong> {initial.names[1]}</div>}
@@ -1004,6 +1022,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         </div>
       ) : <div className="plain-crosshair" aria-hidden="true">·</div>}
       <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toLocaleUpperCase("tr-TR")} <span>300 m sıfırlama</span></div><div>WASD hareket · E zıpla · R çömel / yat / kalk · sağ tık dürbün · tekerlek zoom · sol tık ateş · Space nefes tut</div></div>
+      {hud.running && hud.hp.some(hp=>hp<=0) && <div className="round-overlay countdown">Mermi havada</div>}
       <div className="hit-notice" role="status">
         {hits.dealt && <span className="hit-dealt">{hits.dealt}</span>}
         {hits.taken && <span className="hit-taken">{hits.taken}</span>}
