@@ -14,7 +14,7 @@ const levels = [
   { id: "swarm", label: "1’e 10", hint: "3 dakika içinde 10 Avcı’yı da yen. Her birinin 100 canı var." },
 ] as const;
 type Difficulty = typeof levels[number]["id"];
-export type Match = { difficulty?: Difficulty; map: MapId; wind: number; round: number; scores: [number, number]; weapons: [WeaponId, WeaponId]; names: [string, string] };
+export type Match = { seed?: number; practice?: import("../lib/field").Practice; difficulty?: Difficulty; map: MapId; wind: number; round: number; scores: [number, number]; weapons: [WeaponId, WeaponId]; names: [string, string] };
 type RoomApiResult = Room & { error?: string; joined?: boolean; offer?: string; answer?: string };
 
 async function roomApi(payload: Record<string, unknown>) {
@@ -57,6 +57,10 @@ function setGameUrl(path: string) {
 }
 
 export default function Home() {
+  const [range,setRange]=useState(false);
+  const [metres,setMetres]=useState(500);
+  const [wind,setWind]=useState(0);
+  const [moving,setMoving]=useState(false);
   const [solo, setSolo] = useState(true);
   const [difficulty, setDifficulty] = useState<Difficulty>("normal");
   const [sound, setSound] = useState(true);
@@ -84,6 +88,7 @@ export default function Home() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("harita") === "sanayi") setMap("industrial");
     if (params.get("harita") === "dag") setMap("mountain");
+    if(params.get("mod")==="poligon"&&!params.has("oda"))setRange(true);
     const code = params.get("mod") === "tek" ? null : params.get("oda");
     if (code) {
       if (/^(?:[0-9]{4}|[A-HJ-NP-Z2-9]{8})$/i.test(code)) setInviteCode(code.toUpperCase());
@@ -263,7 +268,7 @@ export default function Home() {
   function startMatch() {
     if (!room || room.role !== "host" || !connected) return;
     const next: Match = {
-      map, wind: randomWind(map), round: 1, scores: [0, 0],
+      seed: Math.floor(Math.random()*8), map, wind: randomWind(map), round: 1, scores: [0, 0],
       weapons: [weapon, remoteWeapon], names: [name, remoteName],
     };
     setMatch(next);
@@ -292,16 +297,24 @@ export default function Home() {
           <button className="sound-switch" aria-pressed={sound} onClick={toggleSound}>{sound ? <Volume2/> : <VolumeX/>} Ses {sound ? "açık" : "kapalı"}</button>
         </header>
         <div className="modes">
-          <button aria-pressed={!room && solo} onClick={selectSolo}><UserRound/>{room ? "Tek kişilik · Odadan çık" : "Tek kişilik"}</button>
-          <button aria-pressed={!!room || !solo} onClick={()=>{if (solo) setGameUrl("/"); setSolo(false);}}><UsersRound/>Arkadaşla oyna</button>
+          <button aria-pressed={!room && solo && !range} onClick={()=>{selectSolo();setRange(false)}}><UserRound/>{room ? "Tek kişilik · Odadan çık" : "Tek kişilik"}</button>
+          <button aria-pressed={!!room || !solo} onClick={()=>{setRange(false); if (solo) setGameUrl("/"); setSolo(false);}}><UsersRound/>Arkadaşla oyna</button>
+          {!room && <button aria-pressed={range} onClick={()=>{selectSolo();setRange(true);setGameUrl("/?mod=poligon")}}><Crosshair/>Poligon</button>}
         </div>
-        <div className="setup-grid">
+        {range ? <div className="range-settings">
+          <label>Mesafe<select value={metres} onChange={e=>setMetres(+e.target.value)}>{Array.from({length:10},(_,i)=><option key={i} value={(i+1)*100}>{(i+1)*100} m</option>)}</select></label>
+          <label>Hedef<select value={Number(moving)} onChange={e=>setMoving(!!+e.target.value)}><option value={0}>Sabit</option><option value={1}>Hareketli</option></select></label>
+          <label>Rüzgâr · {wind===0?"Sakin":(wind>0?"→ ":"← ")+Math.abs(wind)+" m/sn"}<input type="range" min="-16" max="16" value={wind} onChange={e=>setWind(+e.target.value)}/></label>
+        </div> : <div className="setup-grid">
           <label>İsmin<input value={name} maxLength={24} onChange={(event) => setName(event.target.value)} /></label>
           <label>Harita<select value={map} disabled={room?.role === "guest"} onChange={(event) => setMap(event.target.value as MapId)}>{Object.entries(MAPS).map(([id, item]) => <option key={id} value={id}>{item.name} · {item.description.split(" · ")[0]}</option>)}</select></label>
-        </div>
+        </div>}
         <h2>Tüfeğini seç</h2>
         <RifleCards value={weapon} choose={setWeapon}/>
-        {!room && solo ? <>
+        {range ? <>
+          <p className="mode-hint">Süre sınırı yok. Her atıştan sonra merkezden sapmanı santimetre olarak gör.</p>
+          <button className="primary-button solo-start" onClick={()=>setMatch({map:"industrial",wind,practice:{metres,moving},round:1,scores:[0,0],weapons:[weapon,"balanced"],names:["Sen","Hedef"]})}><Play size={17}/> Poligona gir</button>
+        </> : !room && solo ? <>
           <div className="difficulty" role="group" aria-label="Avcı zorluğu">
             <span>Avcı zorluğu</span>
             {levels.map(level => (
@@ -312,7 +325,7 @@ export default function Home() {
           </div>
           <p className="mode-hint" aria-live="polite">{levels.find(level => level.id === difficulty)?.hint} 3 tur kazanan maçı alır.</p>
           <button className="primary-button solo-start" onClick={() => setMatch({
-            map, difficulty, wind: randomWind(map), round: 1, scores: [0,0], weapons: [weapon,"balanced"], names: [name.trim() || "Oyuncu", difficulty === "swarm" ? "Avcılar" : difficulty === "hard" ? "Zor Avcı" : "Avcı"],
+            seed: Math.floor(Math.random()*8), map, difficulty, wind: randomWind(map), round: 1, scores: [0,0], weapons: [weapon,"balanced"], names: [name.trim() || "Oyuncu", difficulty === "swarm" ? "Avcılar" : difficulty === "hard" ? "Zor Avcı" : "Avcı"],
           })}><Play size={17} fill="currentColor"/> Tek kişilik oyna</button>
         </> : !room ? (
           <div className="join-box">

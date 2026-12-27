@@ -197,6 +197,7 @@ export function buildCanyon(scene:THREE.Scene,cover:THREE.Object3D[],distance:nu
       const f=new Faces();
       sandstone(f,x,z,rx,rz,h,7+index*19);
       place(f,sign,true);
+      cover[cover.length-1].userData.effect="rock";
     });
     const rim=new Faces();
     for(let i=0;i<128;i++){

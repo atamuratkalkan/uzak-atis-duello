@@ -331,6 +331,7 @@ export function plantForest(scene:THREE.Scene,cover:THREE.Object3D[],distance:nu
       side.rotation.y=sign===1?0:PI;
       scene.add(side);
       side.updateMatrixWorld(true);
+      if(list===cover)side.userData.effect="wood";
       list?.push(side);
     }
   }

@@ -8,6 +8,11 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 
 ## Oynanış
 
+- **Poligon** menüsünde 100–1.000 m, sabit ya da hareketli hedef ve −16 ile +16 m/sn arası rüzgâr seç. Sonuçta merkezden uzaklığı ve yatay/dikey sapmayı santimetre olarak gör. Esc ile menüye dön.
+- Düelloda her haritada sekiz farklı başlangıç noktası var. Rüzgâr tur içinde değişebilir. Sanayi’de yağmur ve duman, Kanyon’da toz ve Dağ’da kar görüşü azaltır.
+- Dürbün 0,65 saniye açık kaldığında lens parlayabilir. Büyütme arttıkça parlama belirginleşir. Hareket nabzı yükseltir. Çömelmek ve yatmak nişanı dengeler.
+- Turu bitiren merminin yolunu 3,2 saniyelik tekrarda izle veya Space ile geç. Maç sonunda iki tarafın isabet, hasar, mesafe ve seri verilerini karşılaştır.
+
 - **Tek kişilik** seçiliyken haritayı, tüfeğini ve Avcı zorluğunu seç. **Tek kişilik oyna** düğmesine basıp oyun ekranına tıkla. Avcı 2.0 kayaların, kar sırtlarının ve kasaların arkasından çıkar. Bazen sadece bakıp geri çekilir. Namlu parlamasını izle ve bir sonraki çıkışını yakala. Esc ile duraklatabilir veya ana menüye dönebilirsin. Oda ekranında **Tek kişilik · Odadan çık** ile tek kişilik menüye geçebilirsin.
   - **Normal** mevcut Avcı 2.0 davranışını korur.
   - **Zor** daha hızlı nişan alır, daha az sapmayla ateş eder ve daha hızlı geri çekilir.
@@ -16,9 +21,9 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 - Her turun ilk 3 saniyesinde hareket edebilir ve nişan alabilirsin. Geri sayım bitince ateş edebilirsin.
 - Kartlarda güç, atış hızı ve sekme 3 üzerinden gösterilir. Ağır en yüksek hasarı verir, Seri en sık ateş eder.
 - Üç harita: Kanyon, Dağ Geçidi, Sanayi Bölgesi.
-- Kanyon’da başlangıç noktaları arası 500 metre. İki taraf da aynı kayalık araziye sahip. Yan rüzgâr her turda 5–10 m/s aralığında seçilir. Kayaların sana bakan eğimli yüzünden yürüyerek yukarı çıkabilir, alçak taşların üstüne E ile zıplayabilirsin. Sırtlar ve vadi tabanı mermilerin yolunu keser.
-- Dağ Geçidi’nde iki taraf aynı yükseklikte, 700 metre arayla başlar. İki oyuncu da beyaz kar kamuflajı giyer. Her turda 10–16 m/s yan rüzgâr eser. Sırtlara yürüyerek çık, çukurlarda gizlen. Kalın ağaç gövdeleri mermiyi durdurur. Bodur çamların arkasında R ile çömel veya yere yat. Dallar Avcı’nın görüşünü de keser, ancak mermiler dallardan geçer. Rakibin hareketini ve namlu parlamasını izle. Dürbünden mesafeyi ve rüzgârı kontrol et.
-- Sanayi Bölgesi’nde başlangıç noktaları arası 250 metre. İki tarafta da altı ev var. Sarı kenarlı dış merdivenlerden yürüyerek çatıya çıkabilir, çatıdaki ve sokaktaki küçük kasaların arkasına sığınabilirsin.
+- Kanyon’da merkezler arası 500 metre. İki taraf da aynı kayalık araziye sahip. Yan rüzgâr her turda 5–10 m/s aralığında seçilir. Kayaların sana bakan eğimli yüzünden yürüyerek yukarı çıkabilir, alçak taşların üstüne E ile zıplayabilirsin. Sırtlar ve vadi tabanı mermilerin yolunu keser.
+- Dağ Geçidi’nde iki taraf aynı yükseklikte, merkezleri 700 metre aralıklı yamaçlarda başlar. İki oyuncu da beyaz kar kamuflajı giyer. Her turda 10–16 m/s yan rüzgâr eser. Sırtlara yürüyerek çık, çukurlarda gizlen. Kalın ağaç gövdeleri mermiyi durdurur. Bodur çamların arkasında R ile çömel veya yere yat. Dallar Avcı’nın görüşünü de keser, ancak mermiler dallardan geçer. Rakibin hareketini ve namlu parlamasını izle. Dürbünden mesafeyi ve rüzgârı kontrol et.
+- Sanayi Bölgesi’nde merkezler arası 250 metre. İki tarafta da altı ev var. Sarı kenarlı dış merdivenlerden yürüyerek çatıya çıkabilir, çatıdaki ve sokaktaki küçük kasaların arkasına sığınabilirsin.
 - Mermi çıkış hızı Ağır’da 1.600 m/s, Dengeli’de 1.100 m/s ve Seri’de 900 m/s. Ağır en fazla, Dengeli orta düzeyde, Seri çok az seker. Seri yarı otomatiktir. Her tıklamada bir mermi atar. İlk üç atışı peş peşe yapabilirsin. Üçüncü atışın ardından 1,5 saniye beklersin. Can göstergesinin altında kalan atış sayısını ve bekleme süresini görebilirsin.
 - Rakibe verdiğin hasar yeşil, aldığın hasar kırmızı yazıyla görünür.
 - 100 can, 3 dakikalık turlar, 3 tur galibiyetine ulaşan oyuncu maçı kazanır.

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Match } from "../app/page";
 import { BASE_FOV, ScopeZoom, tickSpacing, baseZoom, zoomLabel } from "../lib/scope";
+import { Climate, effects, lens, newStats, rangeScene, spawn, type Stats, type Replay } from "../lib/field";
 import { Hunter, squadPosts } from "../lib/hunter";
 import { Breath } from "../lib/breath";
 import { Tracer, tracerTexture } from "../lib/tracer";
@@ -26,7 +27,7 @@ type Props = {
 };
 type Pose = { x: number; z: number; yaw: number };
 const zoneNames: Record<Zone,string> = {head:"Kafa",body:"Gövde",arm:"Kol",leg:"Bacak"};
-type Bullet = { pos: THREE.Vector3; vel: THREE.Vector3; owner: number; weapon: WeaponId; tracer: Tracer; ttl: number; authoritative: boolean; passed: boolean };
+type Bullet = { path:number[][]; elapsed:number; hit?:boolean; pos: THREE.Vector3; vel: THREE.Vector3; owner: number; weapon: WeaponId; tracer: Tracer; ttl: number; authoritative: boolean; passed: boolean };
 const OPENING_SECONDS = 3;
 type Hud = { remaining: number; hp: [number, number]; scores: [number, number]; round: number; seconds: number; wind: number; distance: number; aimed: boolean; zoom: number; notice: string; overlay: string; running: boolean; finished: boolean };
 
@@ -56,6 +57,12 @@ function makePlayer(color: number, hidden: boolean, winter: boolean) {
 }
 
 export function DuelGame({ initial, role, send, register, onLeave, solo, sound, toggleSound }: Props) {
+  const practice=solo ? initial.practice : undefined;
+  const [result,setResult]=useState("");
+  const [film,setFilm]=useState<Replay|null>(null);
+  const [totals,setTotals]=useState<Stats[]>([]);
+  const [weather,setWeather]=useState("");
+  const skip=useRef(()=>{});
   const swarm = solo && initial.difficulty === "swarm";
   const soundRef = useRef<DuelSound | null>(null);
   const settings = useRef({sound,toggleSound});
@@ -86,9 +93,9 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     const audio = new DuelSound();
     soundRef.current = audio;
     audio.enable(settings.current.sound);
-    const distance = startDistance(map);
+    const distance = practice ? 0 : startDistance(map);
     const winter = map === "mountain";
-    const startingPitch = Math.atan2(1.05 - 1.62, 2 * distance);
+    const startingPitch = practice ? 0 : Math.atan2(1.05 - 1.62, 2 * distance);
     const palette = MAPS[map].colors;
     const guns = initial.weapons;
     const gun = WEAPONS[guns[local]];
@@ -153,13 +160,18 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       }
       return mesh;
     };
+    const board=practice ? rangeScene(scene,practice) : null;
+    let elapsed=0, climate=new Climate(map,initial.wind), effort=0;
+    let stats=[newStats(),newStats()];
+    let seed=initial.seed??0;
     const valley = box(0, winter ? -60 : -38, 0, winter ? 2400 : 1200, 6, winter ? 2400 : 800, palette.floor);
-    coverMeshes.push(valley);
+    if(!practice)coverMeshes.push(valley);
+    else valley.visible=false;
     const terrainAt = winter ? buildMountain(scene,coverMeshes,distance)
       : map === "canyon" ? buildCanyon(scene,coverMeshes,distance) : null;
     const forest = winter && terrainAt ? plantForest(scene,coverMeshes,distance,terrainAt) : null;
     const snow = winter ? snowFlurries(scene) : null;
-    if (map === "industrial") {
+    if (!practice && map === "industrial") {
       for (const sign of [1,-1]) {
         coverMeshes.push(box(0,-17.5,sign*distance,250,35,175,palette.ground));
         buildYard(scene,sign,box);
@@ -205,7 +217,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       raycaster.far = eye.distanceTo(target);
       return !raycaster.intersectObjects(sightObstacles,false).length;
     };
-    const hunters = solo ? posts.map((post,i) => ({
+    const hunters = solo && !practice ? posts.map((post,i) => ({
       actor: i+1,
       hp: 100,
       brain: new Hunter(map, distance, WEAPONS[guns[1]].interval,
@@ -213,6 +225,31 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     })) : [];
     let squadCooldown = 0;
 
+    const fx=effects(scene,map);
+    const glints=avatars.map(()=>lens(scene));
+    let scopedFor=0,remotePower=0;
+    const botScope=avatars.map(()=>0);
+    let replay:Replay|null=null, filmStart=0;
+    const roundMesh=new THREE.Mesh(new THREE.SphereGeometry(.065,12,8),new THREE.MeshBasicMaterial({color:0xffbf53,fog:false}));
+    scene.add(roundMesh);roundMesh.visible=false;
+    const finishReplay=()=>{
+      if(!replay)return;
+      if(swarm && replay.actor!==0)avatars[replay.actor].group.visible=false;
+      camera.position.copy(avatars[local].parts[0].getWorldPosition(new THREE.Vector3()));
+      camera.position.y-=.01;
+      camera.rotation.z=0;
+      replay=null;setFilm(null);roundMesh.visible=false;
+      avatars[local].parts.forEach(p=>{(p.material as THREE.Material).visible=false});
+    };
+    skip.current=finishReplay;
+    const play=(clip?:Replay)=>{
+      if(!clip || !Array.isArray(clip.path)||clip.path.length<2||clip.path.length>600||!avatars[clip.actor])return;
+      replay=clip;filmStart=performance.now();setFilm(clip);
+      avatars[clip.actor].group.visible=true;
+      avatars[local].parts.forEach(p=>{(p.material as THREE.Material).visible=true});
+      glints.forEach(g=>g.visible=false);
+      flash.visible=false;flashTime=0;
+    };
     const updateHud = (extra: Partial<Hud> = {}) => {
       setHud({
         remaining: hunters.filter(h => h.hp > 0).length,
@@ -250,12 +287,6 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         setHits(current => ({...current, [kind]:""}));
       }, 1300);
     };
-    const impact = (point: THREE.Vector3) => {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.35, 6, 4), new THREE.MeshBasicMaterial({ color: palette.accent, transparent: true, opacity: 0.8 }));
-      puff.position.copy(point);
-      scene.add(puff);
-      setTimeout(() => { scene.remove(puff); puff.geometry.dispose(); (puff.material as THREE.Material).dispose(); }, 750);
-    };
     const clearBullets = () => {
       for (const bullet of bullets) bullet.tracer.dispose();
       for (const tracer of fading) tracer.dispose();
@@ -264,6 +295,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     };
     const closeScope = () => {
       state.aim = false;
+      scopedFor=0;
       scope.reset();
       breath.release(performance.now());
       setHud(current => current.aimed ? { ...current, aimed: false, zoom: 1 } : current);
@@ -278,6 +310,11 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       }
     };
     const resetRound = (round: number, wind: number, scores: [number, number]) => {
+      finishReplay();
+      if(round===1){stats=[newStats(),newStats()];setTotals([])}
+      climate=new Climate(map,wind);elapsed=effort=remotePower=0;
+      botScope.fill(0);setWeather("");
+      avatars.forEach(({group},i)=>group.visible=!practice||i===0);
       closeScope();
       clearHits();
       setHits({dealt:"", taken:""});
@@ -299,8 +336,9 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       state.finished = false;
       state.timeAccum = 0;
       clearBullets();
-      poses[0] = { x: 0, z: distance, yaw: 0 };
-      poses[1] = { x: 0, z: -distance, yaw: Math.PI };
+      const opening=practice?{x:0,z:0,yaw:0}:spawn(map,seed,round,distance);
+      poses[0]=opening;
+      poses[1]={x:-opening.x,z:-opening.z,yaw:opening.yaw+Math.PI};
       squadCooldown = 0;
       for (const hunter of hunters) {
         hunter.hp = 100;
@@ -315,14 +353,17 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       }
       flash.visible = false;
       flashTime = 0;
-      yaw = local === 0 ? 0 : Math.PI;
+      if(map==="industrial"&&!practice)poses.forEach(({x,z},i)=>{
+        movement[i].ground=movement[i].height=floorAt(coverBoxes,x,z);
+      });
+      yaw = poses[local].yaw;
       pitch = startingPitch;
       poses.forEach((_,i) => updateAvatar(i));
       state.fireUnlockAt = performance.now() + OPENING_SECONDS * 1000;
       state.countdown = OPENING_SECONDS;
       updateHud({ overlay: `Atışa ${OPENING_SECONDS} sn` });
     };
-    const endRound = (winner: number | null) => {
+    const endRound = (winner: number | null,clip?:Replay) => {
       if (!isHost || !state.running) return;
       state.running = false;
       closeScope();
@@ -332,7 +373,9 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       const label = winner === null ? "Berabere" : `${initial.names[winner]} turu kazandı`;
       const display = finished ? `${initial.names[winner ?? 0]} maçı kazandı` : label;
       updateHud({ overlay: display });
-      send({ type: "round_end", winner, scores: state.scores, finished, label: display });
+      if(finished)setTotals(stats.slice());
+      send({ type: "round_end", winner, scores: state.scores, finished, label: display,clip,stats });
+      play(clip);
       if (finished) {
         if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
         fallbackLook = false;
@@ -343,17 +386,19 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
           if (disposed) return;
           const [min, max] = MAPS[map].wind;
           const value = Math.round((min + Math.random() * (max - min)) * 10) / 10 * (Math.random() < 0.5 ? -1 : 1);
+          seed=(seed+Math.floor(Math.random()*7)+4)%8;
           resetRound(state.round + 1, value, state.scores);
-          send({ type: "new_round", round: state.round, wind: value, scores: state.scores });
-        }, 3200);
+          send({ type: "new_round", seed, round: state.round, wind: value, scores: state.scores });
+        }, clip ? 4100 : 3200);
       }
     };
     rematchRef.current = () => {
       if (!isHost || !state.finished) return;
       const [min, max] = MAPS[map].wind;
       const value = Math.round((min + Math.random() * (max - min)) * 10) / 10 * (Math.random() < 0.5 ? -1 : 1);
+      seed=Math.floor(Math.random()*8);
       resetRound(1, value, [0, 0]);
-      send({ type: "new_round", round: 1, wind: value, scores: [0, 0] });
+      send({ type: "new_round", seed, round: 1, wind: value, scores: [0, 0] });
     };
 
     const addBullet = (owner: number, origin: number[], aim: number[], authoritative: boolean) => {
@@ -365,7 +410,8 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       vel.y += 9.81 * 300 / (2 * gun.speed * gun.speed);
       vel.normalize().multiplyScalar(gun.speed);
       const tracer = new Tracer(scene, textures[owner], owner === local);
-      bullets.push({ pos, vel, owner, weapon: guns[owner], tracer, ttl: 2.4, authoritative, passed:false });
+      if(authoritative)stats[owner].shots++;
+      bullets.push({ path:[pos.toArray()],elapsed:0,pos, vel, owner, weapon: guns[owner], tracer, ttl: 2.4, authoritative, passed:false });
       const remote = owner !== local;
       audio.shot(guns[owner],remote ? pos.distanceTo(camera.position) : 0,remote ? panAt(pos) : 0,map);
       if (remote) {
@@ -384,6 +430,12 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         const victim = 1 - bullet.owner;
         const hunter = victim === 1 ? hunters[object.userData.actor - 1] : undefined;
         const amount = WEAPONS[bullet.weapon].damage[zone];
+        const stat=stats[bullet.owner],range=point.distanceTo(new THREE.Vector3().fromArray(bullet.path[0]));
+        bullet.hit=true;
+        stat.hits++;stat.damage+=Math.min(amount,hunter?.hp??state.hp[victim]);
+        if(zone==="head")stat.head++;
+        stat.longest=Math.max(stat.longest,Math.round(range));
+        stat.best=Math.max(stat.best,++stat.streak);
         if (hunter) {
           hunter.hp = Math.max(0, hunter.hp - amount);
           if (hunter.hp === 0) {
@@ -397,10 +449,11 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         updateHud();
         showDamage(victim, zone, amount);
         send({ type: "damage", victim, hp: state.hp[victim], amount, zone, point: point.toArray() });
-        if (state.hp[victim] <= 0) endRound(bullet.owner);
+        if (state.hp[victim] <= 0) endRound(bullet.owner,{path:[...bullet.path,point.toArray()],time:bullet.elapsed,distance:range,zone,actor:object.userData.actor});
       } else {
-        impact(point);
-        send({ type: "impact", point: point.toArray(), surface });
+        const effect=object.userData.effect??(winter?"snow":surface==="metal"?"metal":"soil");
+        fx.burst(point,effect);
+        send({ type: "impact", point: point.toArray(), surface,effect });
       }
     };
 
@@ -428,12 +481,23 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
           bullet.pos.addScaledVector(bullet.vel, step);
           direction.copy(bullet.pos).sub(previous);
           const length = direction.length();
+          if(board && previous.z>board.position.z && bullet.pos.z<=board.position.z){
+            const sample=previous.clone().lerp(bullet.pos,(board.position.z-previous.z)/(bullet.pos.z-previous.z));
+            const crossing=elapsed-remaining-step*bullet.pos.distanceTo(sample)/length;
+            const dx=sample.x-(practice?.moving?5*Math.sin(.85*crossing):0),dy=sample.y-board.position.y;
+            const miss=Math.hypot(dx,dy);
+            setResult((miss<=1.45?"İsabet":"Iska")+" · "+Math.round(miss*100)+" cm · "+(dx<0?"←":"→")+Math.round(Math.abs(dx)*100)+" "+(dy<0?"↓":"↑")+Math.round(Math.abs(dy)*100));
+            bullet.tracer.record(sample,step);
+            fx.burst(sample,miss<=1.45?"metal":"soil");remove=true;break;
+          }
+          bullet.elapsed+=step;
           // Both players clip the visual to cover. Only the host resolves damage.
           raycaster.set(previous, direction.normalize());
           raycaster.far = length;
           const hits = raycaster.intersectObjects([...targets[1 - bullet.owner], ...coverMeshes], false);
           if (hits.length) {
             bullet.pos.copy(hits[0].point);
+            bullet.elapsed-=step*(1-hits[0].distance/length);
             hitBullet(bullet, hits[0].point, hits[0].object);
             remove = true;
           }
@@ -444,11 +508,14 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
               audio.flyBy(panAt(near));
             }
           }
-          if (bullet.pos.y < -45 || bullet.pos.length() > 2000) remove = true;
+          if (!board && (bullet.pos.y < -45 || bullet.pos.length() > 2000)) remove = true;
+          if(!remove&&bullet.authoritative)bullet.path.push(bullet.pos.toArray());
           bullet.tracer.record(bullet.pos, step);
         }
         bullet.tracer.draw();
         if (remove) {
+          if(board&&bullet.ttl<=0)setResult("Hedef düzlemine ulaşmadı");
+          if(bullet.authoritative && !bullet.hit)stats[bullet.owner].streak=0;
           bullet.tracer.stop();
           fading.push(bullet.tracer);
           bullets.splice(i, 1);
@@ -457,6 +524,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     };
 
     const shoot = () => {
+      if(practice && camera.getWorldDirection(direction).z>-.68){notice("Hedefe dön");return}
       if (!state.running || (document.pointerLockElement !== renderer.domElement && !fallbackLook)) return;
       const now = performance.now();
       if (now < state.fireUnlockAt || now < state.readyAt) return;
@@ -479,7 +547,10 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     };
 
     const onMessage = (message: GameMessage) => {
+      if (!state.running && message.type==="pose")return;
       if (message.type === "pose" && Array.isArray(message.pose)) {
+        remotePower=Number(message.glint)||0;
+        if(!isHost&&Number.isFinite(message.wind)){state.wind=Number(message.wind);climate.clock=Number(message.clock)||0}
         const [x, z, nextYaw, bend = 0, elevation = 0] = message.pose as number[];
         if ([x, z, nextYaw, bend, elevation].every(Number.isFinite)) {
           movement[enemy].bend = THREE.MathUtils.clamp(bend,0,2);
@@ -502,12 +573,12 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         }
         if (Array.isArray(message.point)) {
           const point = new THREE.Vector3(...(message.point as [number,number,number]));
-          impact(point);
+
           audio.impact("body",point.distanceTo(camera.position),panAt(point));
         }
       } else if (message.type === "impact" && !isHost && Array.isArray(message.point)) {
         const point = new THREE.Vector3(...(message.point as [number, number, number]));
-        impact(point);
+        fx.burst(point,String(message.effect??"soil"));
         audio.impact(message.surface === "metal" ? "metal" : "ground",point.distanceTo(camera.position),panAt(point));
       } else if (message.type === "time" && !isHost) {
         state.seconds = Number(message.seconds);
@@ -518,18 +589,22 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         state.finished = Boolean(message.finished);
         state.scores = message.scores as [number, number];
         updateHud({ overlay: String(message.label ?? "Tur bitti") });
+        if(state.finished && Array.isArray(message.stats))setTotals(message.stats as Stats[]);
+        play(message.clip as Replay);
         if (state.finished) {
           if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
           fallbackLook = false;
           setLocked(false);
         }
       } else if (message.type === "new_round" && !isHost) {
+        seed=Number(message.seed) || 0;
         resetRound(Number(message.round), Number(message.wind), message.scores as [number, number]);
       }
     };
     register(onMessage);
 
     const tryMove = (x: number, z: number) => {
+      if(practice)return false;
       const low = distance - 76;
       const high = distance + 76;
       if (Math.abs(x) > 103 || Math.abs(z) < low || Math.abs(z) > high || Math.sign(z) !== (local === 0 ? 1 : -1)) return false;
@@ -581,6 +656,9 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       }
     };
     const observePlayer = (eye: THREE.Vector3) => {
+      // Visibility drops in bad weather for the hunter too. A prolonged glint
+      // gives away the position only if there is an unobstructed line of sight.
+      if(climate.intensity>.68 && scopedFor<=.65 && Math.sin(climate.clock*2.4+eye.x)>.15)return;
       for (const part of [avatars[0].parts[1], avatars[0].parts[0]]) {
         const point = part.getWorldPosition(new THREE.Vector3());
         if (clearSight(eye,point)) return point;
@@ -605,12 +683,32 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       raycaster.set(camera.position, direction);
       raycaster.far = 1100;
       const hits = raycaster.intersectObjects([...targets[enemy], ...coverMeshes], false);
-      if (hits[0]) lastDistance = Math.round(hits[0].distance);
+      if(practice)lastDistance=practice.metres;
+      else if (hits[0]) lastDistance = Math.round(hits[0].distance);
       else if (winter) lastDistance = 0;
-      setHud((current) => ({ ...current, distance: lastDistance, aimed: state.aim }));
+      setHud((current) => ({ ...current, distance: lastDistance, wind:state.wind, aimed: state.aim }));
     };
     const render = (now: number) => {
       if (disposed) return;
+      if(replay){
+        const progress=Math.min(1,(now-filmStart)/3200);
+        const path=replay.path,index=Math.max(0,progress*(path.length-1));
+        const i=Math.min(path.length-2,Math.floor(index));
+        const start=new THREE.Vector3().fromArray(path[i]),end=new THREE.Vector3().fromArray(path[i+1]);
+        const along=end.clone().sub(start).normalize();
+        roundMesh.visible=true;
+        roundMesh.position.copy(start).lerp(end,index-i);
+        const side=new THREE.Vector3(-along.z,0,along.x);
+        camera.position.copy(roundMesh.position).addScaledVector(along,-2.6).addScaledVector(side,.7);
+        camera.position.y+=.39;
+        camera.zoom=1.7;
+        camera.lookAt(roundMesh.position.clone().addScaledVector(along,1));
+        camera.updateProjectionMatrix();
+        renderer.render(scene,camera);
+        if(progress>=1)finishReplay();
+        lastFrame=now;
+        frame=requestAnimationFrame(render);return;
+      }
       const paused = solo && (!hasControl() || document.hidden);
       if (state.running && state.countdown > 0) {
         if (paused) state.fireUnlockAt += Math.max(0, now - lastFrame);
@@ -622,6 +720,11 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       }
       const dt = paused ? 0 : Math.min((now - lastFrame) / 1000, 0.05);
       lastFrame = now;
+      if(state.running){
+        elapsed+=dt;
+        if(board && practice)board.position.x=practice.moving?Math.sin(elapsed*.85)*5:0;
+        if(isHost&&!practice){climate.step(dt);state.wind=climate.wind}
+      }
       const oldX = poses[local].x, oldZ = poses[local].z;
       updateMovement(dt);
       if (solo && !paused && state.running) {
@@ -637,13 +740,35 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
           updateAvatar(actor);
         }
       }
+      const stance=movement[local].stance;
+      const active=oldX!==poses[local].x||oldZ!==poses[local].z;
+      effort=THREE.MathUtils.clamp(effort+dt*(movement[local].airborne?1:active&&stance===0?(state.aim?.12:.44):-.18-.13*stance),0,1);
+      scopedFor=state.aim?scopedFor+dt:0;
       const offset = state.aim && state.running ? breath.sample(now) : null;
+      if(offset){
+        const shake=(1+effort*1.65)*[1,.73,.46][stance];
+        offset.x*=shake;
+        offset.y=offset.y*shake+effort*.00035*Math.sin(elapsed*11);
+      }
       camera.rotation.y = yaw + (offset?.x ?? 0);
       camera.rotation.x = pitch + (offset?.y ?? 0);
+      for(let i=0;i<avatars.length;i++){
+        if(i===local)continue;
+        const g=glints[i];
+        botScope[i]=hunters[i-1]?.brain.scoped?botScope[i]+dt:0;
+        const power=solo?(botScope[i]>.65?15:0):remotePower;
+        g.visible=!!power&&avatars[i].group.visible&&state.running;
+        if(!g.visible)continue;
+        avatars[i].parts[0].getWorldPosition(g.position);
+        g.position.addScaledVector(camera.position.clone().sub(g.position).normalize(),.32);
+        g.quaternion.copy(camera.quaternion);
+        g.scale.setScalar((.7+Math.min(32,power)*.055)*(1+.16*Math.cos(elapsed*9)));
+      }
       camera.zoom = state.aim ? scope.power : 1;
       camera.updateProjectionMatrix();
-      if (state.running && hasControl() && !paused) audio.tick(state.wind,!movement[local].airborne && (oldX !== poses[local].x || oldZ !== poses[local].z),offset?.phase === "hold",state.aim,map,movement[local].stance);
-      if (!paused) stepBullets(dt);
+      if (state.running && hasControl() && !paused) audio.tick(state.wind,!movement[local].airborne && (oldX !== poses[local].x || oldZ !== poses[local].z),offset?.phase === "hold",state.aim,map,stance,effort);
+      if (!paused && state.running) stepBullets(dt);
+      fx.tick(dt,camera,practice?0:climate.intensity,state.wind);
       if (flashTime>0) {
         flashTime = Math.max(0,flashTime-dt);
         flash.visible = flashTime>0;
@@ -657,13 +782,14 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
           if (now >= state.readyAt) state.readyAt = 0;
           updateFireLabel(now);
         }
-        send({ type: "pose", pose: [poses[local].x, poses[local].z, yaw, movement[local].bend, movement[local].height] });
+        setWeather(climate.intensity>.12?(winter?"Kar fırtınası":map==="industrial"?"Yağmur ve duman":"Toz fırtınası"):"");
+        send({ type: "pose", glint:scopedFor>.65?scope.power:0, wind:state.wind,clock:climate.clock,pose: [poses[local].x, poses[local].z, yaw, movement[local].bend, movement[local].height] });
         if (offset) {
           updateDistance();
           setBreathing(offset);
         }
       }
-      if (isHost && state.running) {
+      if (isHost && state.running && !practice) {
         state.timeAccum += dt;
         if (state.timeAccum >= 1) {
           state.timeAccum -= 1;
@@ -713,6 +839,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       updateAvatar(local);
     };
     const onMouseDown = (event: MouseEvent) => {
+      if(replay){event.preventDefault();finishReplay();return}
       if (event.target !== renderer.domElement) return;
       if (state.finished) return;
       audio.unlock(map);
@@ -750,6 +877,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       if (zoom !== previous) setHud(current => ({ ...current, zoom }));
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if(replay && event.code==="Space"){event.preventDefault();finishReplay();return}
       if (event.code === "KeyM" && !event.repeat) {
         audio.enable(!settings.current.sound);
         if (hasControl() && !settings.current.sound) audio.unlock(map);
@@ -832,7 +960,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       renderer.dispose();
       mount.removeChild(renderer.domElement);
     };
-  }, [initial, role, send, register, solo, swarm]);
+  }, [initial, role, send, register, solo, swarm, practice]);
 
   const local = role === "host" ? 0 : 1;
   const enemy = 1 - local;
@@ -845,17 +973,18 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
   return (
     <main className="game-shell">
       <div className="game-canvas" ref={mountRef} />
+      {film ? <div className="film"><div>Son atış · {Math.round(film.distance)} m · {film.time.toFixed(2)} sn · {zoneNames[film.zone]}</div><button onClick={()=>skip.current()}>Geç · Space</button></div> : <>
       <div className="game-topbar">
-        <div className="game-brand">◎ UZAK ATIŞ <span>{MAPS[initial.map].name} · M {sound ? "Ses açık" : "Ses kapalı"}</span></div>
-        <div className="game-score">{initial.names[0]} <strong>{hud.scores[0]} : {hud.scores[1]}</strong> {initial.names[1]}</div>
-        <div className="game-timer">{mins}:{secs} <span>· {hud.round}. TUR</span></div>
+        <div className="game-brand">◎ UZAK ATIŞ <span>{practice?"Poligon":MAPS[initial.map].name} {weather} · M {sound ? "Ses açık" : "Ses kapalı"}</span></div>
+        {practice?<div className="game-score">{practice.metres} m · {practice.moving?"Hareketli":"Sabit"}</div>:<div className="game-score">{initial.names[0]} <strong>{hud.scores[0]} : {hud.scores[1]}</strong> {initial.names[1]}</div>}
+        <div className="game-timer">{practice?"Poligon":<>{mins}:{secs} <span>· {hud.round}. TUR</span></>}</div>
       </div>
-      <div className="health-panels">
+      {practice ? <div className="range-result">{result||"Merkezi hedefle"}{fireLabel&&<small>{fireLabel}</small>}</div> : <div className="health-panels">
         <div className="health-panel"><span>CAN</span><strong>{hud.hp[local]}</strong><div className="health-track"><i style={{ width: `${hud.hp[local]}%` }} /></div><div className="stance">{stanceLabel}</div>
           {fireLabel && hud.running && <div className="fire-label">{fireLabel}</div>}
         </div>
         <div className="enemy-health"><span>{swarm ? `Kalan Avcı · ${hud.remaining}/10` : initial.names[enemy]}</span><div className="health-track"><i style={{ width: `${hud.hp[enemy]}%` }} /></div></div>
-      </div>
+      </div>}
       {hud.aimed ? (
         <div className="scope-ui">
           <div className="scope-frame">
@@ -871,7 +1000,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
             {breathing.phase !== "ready" && <b>{(Math.ceil(breathing.remaining / 100) / 10).toFixed(1).replace(".", ",")} sn</b>}
             <div><i style={{ transform: `scaleX(${breathing.fraction})` }} /></div>
           </div>}
-          <div className="scope-info"><span>MESAFE <strong>{hud.distance ? `${hud.distance} m` : "—"}</strong></span><span className="scope-power">ZOOM<strong>{zoomLabel(hud.zoom)}× <small>/ {maxZoom}×</small></strong></span><span>RÜZGÂR <strong>{windRight > 0 ? "→" : "←"} {Math.abs(hud.wind).toFixed(1)} m/sn</strong></span></div>
+          <div className="scope-info"><span>MESAFE <strong>{hud.distance ? `${hud.distance} m` : "—"}</strong></span><span className="scope-power">ZOOM<strong>{zoomLabel(hud.zoom)}× <small>/ {maxZoom}×</small></strong></span><span>RÜZGÂR <strong>{Math.abs(windRight)<.05?"·":windRight > 0 ? "→" : "←"} {Math.abs(hud.wind).toFixed(1)} m/sn</strong></span></div>
         </div>
       ) : <div className="plain-crosshair" aria-hidden="true">·</div>}
       <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toLocaleUpperCase("tr-TR")} <span>300 m sıfırlama</span></div><div>WASD hareket · E zıpla · R çömel / yat / kalk · sağ tık dürbün · tekerlek zoom · sol tık ateş · Space nefes tut</div></div>
@@ -880,16 +1009,20 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         {hits.taken && <span className="hit-taken">{hits.taken}</span>}
         {!hits.dealt && !hits.taken && hud.notice && <span>{hud.notice}</span>}
       </div>
-      {hud.overlay && <div className={hud.running ? "round-overlay countdown" : "round-overlay"}>{hud.overlay}</div>}
-      {hud.finished && role === "host" && <button className="rematch-button" onClick={() => rematchRef.current()}>Yeni maç</button>}
-      {hud.finished && role === "guest" && <div className="rematch-wait">Yeni maç için oda sahibi bekleniyor</div>}
+      {hud.overlay && !hud.finished && <div className={hud.running ? "round-overlay countdown" : "round-overlay"}>{hud.overlay}</div>}
+      {hud.finished && <div className="results"><section><h2>{hud.overlay}</h2>
+        <table><thead><tr><th>Maç özeti</th>{initial.names.map((name,i)=><th key={i}>{name}</th>)}</tr></thead>
+        <tbody>{["Tur","Atış","İsabet","Kafa","En uzak isabet","Hasar","En iyi seri"].map((title,j)=><tr key={title}><td>{title}</td>{totals.map((t,i)=><td key={i}>{[hud.scores[i],t.shots,t.hits+" (%"+Math.round(100*t.hits/Math.max(1,t.shots))+")",t.head,t.longest+" m",t.damage,t.best][j]}</td>)}</tr>)}</tbody></table>
+        {role==="host"?<button onClick={()=>rematchRef.current()}>Yeni maç</button>:<p>Oda sahibi bekleniyor</p>}
+        <button onClick={onLeave}>{solo?"Ana menü":"Odadan çık"}</button></section></div>}
       {!locked && !hud.finished && <div className="lock-overlay"><div><strong>Oynamak için ekrana tıkla</strong>
         {initial.weapons[local] === "rapid" && <span>Her tık bir atış. Üç atıştan sonra 1,5 saniye bekle.</span>}
         {initial.map === "mountain" && <span>Kalın gövdeler mermiyi durdurur. Çalıların arkasında R ile çömel veya yere yat.</span>}
         {initial.map === "canyon" && <span>Kayaların eğimli yüzünden yürüyerek zirveye çık.</span>}
-        {initial.map === "industrial" && <span>Sarı kenarlı merdivenlerden yürüyerek çatıya çık.</span>}
-        <span>{swarm ? "3 dakikada 10 Avcı’yı yen · Sağ tıkla dürbünü aç · Esc ile duraklat" : solo ? "Sağ tıkla dürbünü aç · Karşıda Avcı’yı bul · Esc ile duraklat" : "Fare hareketiyle bak · ESC ile fareyi serbest bırak"}</span><button onClick={onLeave}>{solo ? "Ana menü" : "Odadan çık"}</button></div></div>}
-      {hud.finished && <button className="rematch-button return-home" onClick={onLeave}>Ana menü</button>}
+        {practice && <span>Sağ tıkla dürbünü aç. Sol tıkla ateş et. Ayarları değiştirmek için Esc ile menüye dön.</span>}
+        {!practice && initial.map === "industrial" && <span>Sarı kenarlı merdivenlerden yürüyerek çatıya çık.</span>}
+        <span>{practice ? "Merkezden sapma santimetreyle gösterilir." : swarm ? "3 dakikada 10 Avcı’yı yen · Sağ tıkla dürbünü aç · Esc ile duraklat" : solo ? "Sağ tıkla dürbünü aç · Karşıda Avcı’yı bul · Esc ile duraklat" : "Fare hareketiyle bak · ESC ile fareyi serbest bırak"}</span><button onClick={onLeave}>{solo ? "Ana menü" : "Odadan çık"}</button></div></div>}
+      </>}
     </main>
   );
 }

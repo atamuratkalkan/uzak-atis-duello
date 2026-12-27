@@ -88,6 +88,7 @@ export class Hunter {
   private feint = false;
   private changeCover = false;
   attempts = 0;
+  get scoped(){return this.phase==="aim"}
 
   constructor(map:MapId, private distance:number, private shotInterval:number,
     private floor:(x:number,z:number)=>number,

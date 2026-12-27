@@ -125,7 +125,7 @@ export class DuelSound {
     this.foot = (this.ctx?.currentTime ?? 0) + 0.25;
   }
 
-  tick(wind: number, moving: boolean, holding: boolean, scoped: boolean, map: MapId, stance: number) {
+  tick(wind: number, moving: boolean, holding: boolean, scoped: boolean, map: MapId, stance: number, effort=0) {
     if (!this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
     this.wind.gain.setTargetAtTime(0.04 + Math.abs(wind)*0.012, now, 0.4);
@@ -142,10 +142,10 @@ export class DuelSound {
       this.inhale = now + 1.4;
       this.beat = now + 0.09;
     }
-    if (holding && now >= this.beat) {
-      this.cue(false, 86, 46, 0.22, 0.19);
-      this.cue(false, 104, 49, 0.15, 0.17, 0, 0.16);
-      this.beat = now + 0.82;
+    if (scoped && now >= this.beat) {
+      this.cue(false, 86, 46, holding ? 0.22 : 0.10+effort*.08, 0.19);
+      this.cue(false, 104, 49, holding ? 0.15 : 0.07, 0.17, 0, 0.16);
+      this.beat = now + 0.92 - effort*.47 + stance*.045;
     } else if (!holding && scoped && now >= this.inhale) {
       this.cue(true, 500, 920, 0.065, 1.25, 0, 0, 0.48);
       this.inhale = now + 3.5;
