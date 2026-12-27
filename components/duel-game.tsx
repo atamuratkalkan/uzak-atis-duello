@@ -9,7 +9,7 @@ import { Breath } from "../lib/breath";
 import { Tracer, tracerTexture } from "../lib/tracer";
 import { DuelSound, type Surface } from "../lib/duel-sound";
 import { Movement, poseBody, SPEED, STANCES } from "../lib/posture";
-import { buildMountain, snowSuit, snowFlurries } from "../lib/mountain";
+import { buildMountain, plantForest, snowSuit, snowFlurries } from "../lib/mountain";
 import { buildCanyon } from "../lib/canyon";
 import { buildYard, floorAt, MAX_ROOF, YARD_DISTANCE, type Block } from "../lib/industrial";
 import { GameMessage, MAPS, MapId, WEAPONS, WeaponId, Zone } from "../lib/duel-config";
@@ -157,6 +157,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     coverMeshes.push(valley);
     const terrainAt = winter ? buildMountain(scene,coverMeshes,distance)
       : map === "canyon" ? buildCanyon(scene,coverMeshes,distance) : null;
+    const forest = winter && terrainAt ? plantForest(scene,coverMeshes,distance,terrainAt) : null;
     const snow = winter ? snowFlurries(scene) : null;
     if (map === "industrial") {
       for (const sign of [1,-1]) {
@@ -198,10 +199,11 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     flash.visible = false;
     scene.add(flash);
     let flashTime = 0;
+    const sightObstacles = forest ? coverMeshes.concat(forest.foliage) : coverMeshes;
     const clearSight = (eye: THREE.Vector3, target: THREE.Vector3) => {
       raycaster.set(eye, direction.copy(target).sub(eye).normalize());
       raycaster.far = eye.distanceTo(target);
-      return !raycaster.intersectObjects(coverMeshes,false).length;
+      return !raycaster.intersectObjects(sightObstacles,false).length;
     };
     const hunters = solo ? posts.map((post,i) => ({
       actor: i+1,
@@ -531,6 +533,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       const low = distance - 76;
       const high = distance + 76;
       if (Math.abs(x) > 103 || Math.abs(z) < low || Math.abs(z) > high || Math.sign(z) !== (local === 0 ? 1 : -1)) return false;
+      if (forest?.blocked(x,z)) return false;
       if (terrainAt) {
         const move = movement[local];
         const dx = x-poses[local].x, dz = z-poses[local].z;
@@ -882,7 +885,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       {hud.finished && role === "guest" && <div className="rematch-wait">Yeni maç için oda sahibi bekleniyor</div>}
       {!locked && !hud.finished && <div className="lock-overlay"><div><strong>Oynamak için ekrana tıkla</strong>
         {initial.weapons[local] === "rapid" && <span>Her tık bir atış. Üç atıştan sonra 1,5 saniye bekle.</span>}
-        {initial.map === "mountain" && <span>Beyaz kamuflajlı rakibi namlu parlamasından bul. Kar sırtlarına yürüyerek çık, çukurlarda gizlen.</span>}
+        {initial.map === "mountain" && <span>Kalın gövdeler mermiyi durdurur. Çalıların arkasında R ile çömel veya yere yat.</span>}
         {initial.map === "canyon" && <span>Kayaların eğimli yüzünden yürüyerek zirveye çık.</span>}
         {initial.map === "industrial" && <span>Sarı kenarlı merdivenlerden yürüyerek çatıya çık.</span>}
         <span>{swarm ? "3 dakikada 10 Avcı’yı yen · Sağ tıkla dürbünü aç · Esc ile duraklat" : solo ? "Sağ tıkla dürbünü aç · Karşıda Avcı’yı bul · Esc ile duraklat" : "Fare hareketiyle bak · ESC ile fareyi serbest bırak"}</span><button onClick={onLeave}>{solo ? "Ana menü" : "Odadan çık"}</button></div></div>}

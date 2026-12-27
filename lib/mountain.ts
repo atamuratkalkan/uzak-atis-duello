@@ -204,6 +204,151 @@ export function buildMountain(scene: THREE.Scene, cover: THREE.Object3D[], dista
   return groundAt;
 }
 
+// Local coordinates are mirrored with the terrain. The glade at the centre
+// and gaps between stands keep the summit and hunter routes accessible.
+type Plant = [x:number, z:number, height:number];
+const firs: Plant[] = [
+  [-7.45,-10.8,14.6],[7.4,-12.6,16.8],[-14.2,-18,8.6],[14.3,-27,12.8],
+  [-22,-22,13.6],[-24,-24,5.2],[24,-10,7.3],[21.7,-13,15.6],
+  [-8,-29,5.4],[7.1,-34,7.8],[-24.6,-42,15],[13.2,-49,11.7],
+  [-21,-54,8.2],[22,-39,16.4],[24.8,-37,6],[-23.3,-59,13.7],
+  [20,-65,10],[-23.8,-68,9.6],[6.5,-60,6.8],
+  [-10,7,12],[11,8,9],[-19,10,6],[22,5,14.7],
+];
+const scrub: Plant[] = [
+  [-3.7,-5.7,1.48],[3.45,-4.8,1.53],[4.95,-5.6,0.83],[-5.8,-8.1,0.91],
+  [-10.2,-6,1.15],[10.5,-8.3,1.28],[6,-14,1.13],[-6.5,-17,1.42],
+  [-3.6,-23,1.35],[4.3,-28,1.55],[3.4,-39,1.05],[-5.3,-45,1.24],
+  [-13,-14,1.12],[15,-17,1.37],[-20,-19,1.43],[19,-24,1.2],
+  [-24,-16,1.08],[22,-31,1.55],[13,-39,1.22],[-13,-56,1.32],
+  [8,-56,1.31],[-3.7,-68,1.52],[5,-69,1.19],[-5,3,1.04],[7,5,1.28],
+];
+
+// A bough has a dark underside, uneven skirt and a broken cap of snow.
+function whorl(mesh:SnowMesh, x:number, y:number, z:number, radius:number,
+  height:number, seed:number, low:boolean) {
+  const count = low ? 10 : 18;
+  const peak:Point=[x,y+height,z], bottom:Point=[x,y-height*0.09,z];
+  const tint=new THREE.Color();
+  const rim:Point[]=[], caps:Point[]=[];
+  for(let j=0;j<count;j++){
+    const a=2*PI*j/count+seed, variation=noise(seed*93+j);
+    const reach=radius*(j%2 ? 0.54 : 0.86+variation*0.21);
+    const dx=cos(a)*reach,dz=sin(a)*reach;
+    const base=y+height*(j%2 ? 0.13 : -0.08+variation*0.13);
+    rim.push([x+dx,base,z+dz]);
+    const snowLine=0.56+noise(seed+j*17)*0.39;
+    caps.push([x+dx*snowLine,base+(y+height-base)*(1-snowLine)+height*0.022,z+dz*snowLine]);
+  }
+  for(let j=0;j<count;j++){
+    const k=(j+1)%count;
+    const sun=clamp(0.46+cos((j+0.5)*2*PI/count+seed)*0.3+0.19*(j%2));
+    mesh.face(bottom,rim[k],rim[j],tint.setHex(0x1b333d));
+    tint.setHex(low?0x294746:0x183743).lerp(needleLight,sun*0.78);
+    mesh.face(rim[j],rim[k],caps[k],tint);
+    mesh.face(rim[j],caps[k],caps[j],tint);
+    mesh.face(caps[j],caps[k],peak,tint.setHex(0x7796b2).lerp(snowLight,sun*sun));
+  }
+}
+const needleLight = new THREE.Color(0x547b70);
+
+export function plantForest(scene:THREE.Scene,cover:THREE.Object3D[],distance:number,
+  floorAt:(x:number,z:number)=>number) {
+  // Only the bark is solid. Hunters also test the visible needles for sight.
+  const foliage:THREE.Object3D[]=[];
+  const trunks:{x:number;z:number;radius:number}[]=[];
+  const patches=new Map<string,{wood:SnowMesh;leaves:SnowMesh}>();
+  const patchAt=(x:number,z:number)=>{
+    const key=floor(x/32)+","+floor(z/32);
+    let patch=patches.get(key);
+    if(!patch){patch={wood:new SnowMesh(),leaves:new SnowMesh()};patches.set(key,patch)}
+    return patch;
+  };
+  const ground=(x:number,z:number)=>floorAt(x,distance+z);
+  const shade=new SnowMesh(),tint=new THREE.Color();
+  // Contact shadows follow the snow rather than floating over sloped ground.
+  const shadow=(x:number,z:number,r:number)=>{
+    const center:Point=[x,ground(x,z)+0.03,z];
+    const edge=(i:number):Point=>{
+      const a=i*PI/6, u=x+r*(cos(a)-0.3),v=z+r*sin(a)*0.76;
+      return [u,ground(u,v)+0.026,v];
+    };
+    for(let j=0;j<12;j++)shade.face(center,edge(j),edge(j+1),tint.setHex(0x8ba8c5));
+  };
+  const trees=firs.slice(),bushes=scrub.slice();
+  // Seeded clusters on the wings give both clients the same cover.
+  for(let i=0;i<42;i++){
+    const x=(i%2?1:-1)*(40+noise(i+63)*55),z=noise(i+98)*130-65;
+    const size=5+noise(i+87)*12;
+    if(trees.some(([tx,tz])=>Math.hypot(x-tx,z-tz)<5))continue;
+    trees.push([x,z,size]);
+    if(i%3)trees.push([x+3.6,z-2.4,3.4+noise(i)*4]);
+    bushes.push([x-2.7,z+1.8,0.82+noise(i+19)*0.76]);
+  }
+  trees.forEach(([x,z,h],i)=>{
+    const {wood,leaves}=patchAt(x,z),y=ground(x,z);
+    const radius=h>=11 ? 0.78+(h-11)*0.04 : h*0.047;
+    trunks.push({x,z,radius});
+    shadow(x,z,radius*1.8);
+    const ring=(j:number,dy:number,r:number):Point=>{
+      const a=i+j*PI/6;
+      return [x+r*cos(a),y+dy,z+r*sin(a)];
+    };
+    for(let j=0;j<12;j++){
+      const bark=tint.setHex(0x302b30).lerp(barkLight,clamp(0.34+0.34*cos(i+j*PI/6)+noise(i+j)*0.3));
+      const base=ring(j,-2,radius*1.18),next=ring(j+1,-2,radius*1.18);
+      const top=ring(j,2,radius),end=ring(j+1,2,radius);
+      wood.face(base,next,end,bark);
+      wood.face(base,end,top,bark);
+      wood.face(top,end,[x,y+h*0.92,z],bark);
+    }
+    const layers=h>10?7:5;
+    const start=h>10?3.35:h*0.22;
+    const stride=(h-start)/(layers+1.25);
+    for(let j=0;j<layers;j++){
+      const r=(0.17+noise(i+4)*0.04)*h*(1-j*0.74/(layers-1));
+      whorl(leaves,x,y+start+j*stride,z,r,stride*2.25,i*11+j*2.4,false);
+    }
+  });
+  bushes.forEach(([x,z,h],i)=>{
+    const {leaves}=patchAt(x,z);
+    shadow(x,z,h*0.85);
+    // Low spreading dwarf pines, dense in the middle with ragged edges.
+    for(let j=0;j<7;j++){
+      const a=i+j*PI/3, r=j===6?0:h*(0.38+noise(i*6+j)*0.18);
+      const u=x+r*cos(a),v=z+r*sin(a),y=ground(u,v);
+      const size=h*(j===6?1:0.45+0.38*noise(i*11+j));
+      whorl(leaves,u,y+size*0.12,v,h*0.54,size*0.64,a,true);
+      whorl(leaves,u,y+size*0.48,v,h*0.39,size*0.52,a+1.1,true);
+    }
+  });
+  function place(batch:SnowMesh,list?:THREE.Object3D[]){
+    if(!batch.positions.length)return;
+    const mesh=batch.mesh();
+    for(const sign of [1,-1]){
+      const side=sign===1?mesh:mesh.clone();
+      side.position.z=sign*distance;
+      side.rotation.y=sign===1?0:PI;
+      scene.add(side);
+      side.updateMatrixWorld(true);
+      list?.push(side);
+    }
+  }
+  for(const {wood,leaves} of patches.values()){
+    place(wood,cover);
+    place(leaves,foliage);
+  }
+  place(shade);
+  return {
+    foliage,
+    blocked(x:number,z:number){
+      const localX=x*Math.sign(z),localZ=abs(z)-distance;
+      return trunks.some(t=>(t.x-localX)**2+(t.z-localZ)**2 < (t.radius+0.34)**2);
+    },
+  };
+}
+const barkLight = new THREE.Color(0x896a54);
+
 // The hood and all body parts use the same opaque snow pattern. The hit
 // geometry stays unchanged and the pattern follows each moving limb.
 export function snowSuit(hidden: boolean) {
