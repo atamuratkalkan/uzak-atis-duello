@@ -89,6 +89,11 @@ export class Hunter {
   private changeCover = false;
   attempts = 0;
   get scoped(){return this.phase==="aim"}
+  get hiding(){return this.phase==="hide" || (this.phase==="withdraw" && this.retreatDelay<=0)}
+  get peek(){
+    // Hunters face +Z, so a leftward exit in world space is local right.
+    return this.phase==="approach" && this.lastPeek ? Math.sign(this.spot.hide[0]-this.lastPeek[0]) : 0;
+  }
 
   constructor(map:MapId, private distance:number, private shotInterval:number,
     private floor:(x:number,z:number)=>number,

@@ -12,7 +12,8 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 - Düelloda her haritada sekiz farklı başlangıç noktası var. Rüzgâr tur içinde değişebilir. Sanayi’de yağmur ve duman, Kanyon’da toz ve Dağ’da kar görüşü azaltır.
 - Dürbün 0,65 saniye açık kaldığında lens parlayabilir. Büyütme arttıkça parlama belirginleşir. Hareket nabzı yükseltir. Çömelmek ve yatmak nişanı dengeler.
 - İlk ölümden sonra yeni atışlar kapanır. Oda sahibinin oyununda havada olan karşı atış da ölümcül olursa tur **Çifte ölüm · Berabere** ile biter. İki taraf da puan almaz. 1’e 10 modunda beraberlik için son Avcı da düşmelidir.
-- Turu bitiren merminin yolunu 3,2 saniyelik tekrarda izle veya Space ile geç. Maç sonunda iki tarafın isabet, hasar, mesafe ve seri verilerini karşılaştır.
+- Avcılar ve düellocular Dağ’da kar desenli kapüşon ve beyaz kamuflaj, Kanyon’da miğfer ve taktik yelek, Sanayi’de koyu takım elbise, bordo kravat ve güneş gözlüğü takar. Baş, gövde, kol ve bacak isabetleri ekranda gördüğün duruşa göre hesaplanır. Tüfeğe isabet hasar vermez.
+- Turu bitiren merminin yolunu ve rakibin düşüşünü 3,2 saniyelik tekrarda izle veya Space ile geç. Maç sonunda iki tarafın isabet, hasar, mesafe ve seri verilerini karşılaştır.
 
 - **Tek kişilik** seçiliyken haritayı, tüfeğini ve Avcı zorluğunu seç. **Tek kişilik oyna** düğmesine basıp oyun ekranına tıkla. Avcı 2.0 kayaların, kar sırtlarının ve kasaların arkasından çıkar. Bazen sadece bakıp geri çekilir. Namlu parlamasını izle ve bir sonraki çıkışını yakala. Esc ile duraklatabilir veya ana menüye dönebilirsin. Oda ekranında **Tek kişilik · Odadan çık** ile tek kişilik menüye geçebilirsin.
   - **Normal** mevcut Avcı 2.0 davranışını korur.

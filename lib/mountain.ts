@@ -350,30 +350,6 @@ export function plantForest(scene:THREE.Scene,cover:THREE.Object3D[],distance:nu
 }
 const barkLight = new THREE.Color(0x896a54);
 
-// The hood and all body parts use the same opaque snow pattern. The hit
-// geometry stays unchanged and the pattern follows each moving limb.
-export function snowSuit(hidden: boolean) {
-  return new THREE.ShaderMaterial({
-    visible: !hidden,
-    vertexShader: `varying vec3 p;
-      varying vec3 n;
-      void main(){
-        p=position;
-        n=normalMatrix*normal;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-      }`,
-    fragmentShader: `varying vec3 p;
-      varying vec3 n;
-      void main(){
-        vec3 cell=floor(p*vec3(7.,11.,7.));
-        float patchValue=fract(sin(dot(cell,vec3(21.4,37.1,19.8)))*495.7);
-        float tint=0.47+0.37*patchValue+0.16*n.y;
-        gl_FragColor=vec4(mix(vec3(0.43,0.55,0.69),vec3(0.99),tint),1.);
-        #include <colorspace_fragment>
-      }`,
-  });
-}
-
 // A thin wind-blown veil close to the player. The sight stays clear under zoom.
 export function snowFlurries(scene: THREE.Scene) {
   const geometry = new THREE.BufferGeometry();
