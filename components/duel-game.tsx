@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Match } from "../app/page";
 import { BASE_FOV, ScopeZoom, tickSpacing, baseZoom, zoomLabel } from "../lib/scope";
-import { Hunter } from "../lib/hunter";
+import { Hunter, squadPosts } from "../lib/hunter";
 import { Breath } from "../lib/breath";
 import { Tracer, tracerTexture } from "../lib/tracer";
 import { DuelSound, type Surface } from "../lib/duel-sound";
@@ -28,7 +28,7 @@ type Pose = { x: number; z: number; yaw: number };
 const zoneNames: Record<Zone,string> = {head:"Kafa",body:"Gövde",arm:"Kol",leg:"Bacak"};
 type Bullet = { pos: THREE.Vector3; vel: THREE.Vector3; owner: number; weapon: WeaponId; tracer: Tracer; ttl: number; authoritative: boolean; passed: boolean };
 const OPENING_SECONDS = 3;
-type Hud = { hp: [number, number]; scores: [number, number]; round: number; seconds: number; wind: number; distance: number; aimed: boolean; zoom: number; notice: string; overlay: string; running: boolean; finished: boolean };
+type Hud = { remaining: number; hp: [number, number]; scores: [number, number]; round: number; seconds: number; wind: number; distance: number; aimed: boolean; zoom: number; notice: string; overlay: string; running: boolean; finished: boolean };
 
 function startDistance(map: MapId) {
   return map === "mountain" ? 350 : map === "industrial" ? YARD_DISTANCE : 250;
@@ -56,6 +56,7 @@ function makePlayer(color: number, hidden: boolean, winter: boolean) {
 }
 
 export function DuelGame({ initial, role, send, register, onLeave, solo, sound, toggleSound }: Props) {
+  const swarm = solo && initial.difficulty === "swarm";
   const soundRef = useRef<DuelSound | null>(null);
   const settings = useRef({sound,toggleSound});
   settings.current = {sound,toggleSound};
@@ -66,7 +67,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
   const mountRef = useRef<HTMLDivElement>(null);
   const rematchRef = useRef<() => void>(() => {});
   const [hud, setHud] = useState<Hud>({
-    hp: [100, 100], scores: initial.scores, round: initial.round, seconds: 180,
+    remaining: swarm ? 10 : 1, hp: [100, 100], scores: initial.scores, round: initial.round, seconds: 180,
     wind: initial.wind, distance: 0, aimed: false, zoom: 1, notice: "", overlay: "Düello başlıyor", running: true, finished: false,
   });
   const [locked, setLocked] = useState(false);
@@ -164,16 +165,22 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       }
     }
 
+    const posts = swarm ? squadPosts[map] : [undefined];
     const avatars = [
       makePlayer(0xf3ad76, local === 0, winter),
-      makePlayer(0x62d9e2, local === 1, winter),
+      ...posts.map(() => makePlayer(0x62d9e2, local === 1, winter)),
     ];
-    avatars.forEach(({ group }) => scene.add(group));
-    const poses: [Pose, Pose] = [
-      { x: 0, z: distance, yaw: 0 },
-      { x: 0, z: -distance, yaw: Math.PI },
-    ];
-    const movement = [new Movement(), new Movement()];
+    avatars.forEach(({ group, parts }, index) => {
+      scene.add(group);
+      for (const part of parts) part.userData.actor = index;
+    });
+    const poses: Pose[] = avatars.map((_,i) => ({ x: 0, z: i ? -distance : distance, yaw: i ? Math.PI : 0 }));
+    const movement = avatars.map(() => new Movement());
+    // Bullets belong to a side. Each mesh identifies the individual actor hit.
+    const targets = [avatars[0].parts, avatars[1].parts];
+    const refreshTargets = () => {
+      targets[1] = avatars.slice(1).flatMap(a => a.group.visible ? a.parts : []);
+    };
     const updateAvatar = (player: number) => {
       const base = movement[player].height;
       const eye = poseBody(avatars[player].parts, movement[player].bend);
@@ -182,8 +189,6 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       avatars[player].group.rotation.y = poses[player].yaw;
       avatars[player].group.updateMatrixWorld(true);
     };
-    updateAvatar(0);
-    updateAvatar(1);
     const raycaster = new THREE.Raycaster();
     let lastDistance = Math.round(2 * distance);
     const direction = new THREE.Vector3();
@@ -198,11 +203,17 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       raycaster.far = eye.distanceTo(target);
       return !raycaster.intersectObjects(coverMeshes,false).length;
     };
-    const hunter = solo ? new Hunter(map, distance, WEAPONS[guns[1]].interval,
-      terrainAt ?? ((x,z) => floorAt(coverBoxes,x,z)), clearSight) : null;
+    const hunters = solo ? posts.map((post,i) => ({
+      actor: i+1,
+      hp: 100,
+      brain: new Hunter(map, distance, WEAPONS[guns[1]].interval,
+        terrainAt ?? ((x,z) => floorAt(coverBoxes,x,z)), clearSight, initial.difficulty === "hard", post),
+    })) : [];
+    let squadCooldown = 0;
 
     const updateHud = (extra: Partial<Hud> = {}) => {
       setHud({
+        remaining: hunters.filter(h => h.hp > 0).length,
         hp: [...state.hp] as [number, number],
         scores: [...state.scores] as [number, number],
         round: state.round,
@@ -274,8 +285,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       breath = new Breath();
       setBreathing(breath.sample(performance.now()));
       keys.clear();
-      movement[0] = new Movement();
-      movement[1] = new Movement();
+      movement.forEach((_,i) => { movement[i] = new Movement(); });
       setStanceLabel(STANCES[0]);
       lastDistance = 2*distance;
       state.hp = [100, 100];
@@ -289,7 +299,13 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       clearBullets();
       poses[0] = { x: 0, z: distance, yaw: 0 };
       poses[1] = { x: 0, z: -distance, yaw: Math.PI };
-      hunter?.reset(poses[1],movement[1]);
+      squadCooldown = 0;
+      for (const hunter of hunters) {
+        hunter.hp = 100;
+        avatars[hunter.actor].group.visible = true;
+        hunter.brain.reset(poses[hunter.actor],movement[hunter.actor]);
+      }
+      refreshTargets();
       if (terrainAt) {
         poses.forEach(({x,z},p) => {
           movement[p].ground = movement[p].height = terrainAt(x,z);
@@ -299,8 +315,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       flashTime = 0;
       yaw = local === 0 ? 0 : Math.PI;
       pitch = startingPitch;
-      updateAvatar(0);
-      updateAvatar(1);
+      poses.forEach((_,i) => updateAvatar(i));
       state.fireUnlockAt = performance.now() + OPENING_SECONDS * 1000;
       state.countdown = OPENING_SECONDS;
       updateHud({ overlay: `Atışa ${OPENING_SECONDS} sn` });
@@ -365,9 +380,18 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       audio.impact(surface,point.distanceTo(camera.position),panAt(point));
       if (zone) {
         const victim = 1 - bullet.owner;
-        if (victim === 1) hunter?.hit();
+        const hunter = victim === 1 ? hunters[object.userData.actor - 1] : undefined;
         const amount = WEAPONS[bullet.weapon].damage[zone];
-        state.hp[victim] = Math.max(0, state.hp[victim] - amount);
+        if (hunter) {
+          hunter.hp = Math.max(0, hunter.hp - amount);
+          if (hunter.hp === 0) {
+            avatars[hunter.actor].group.visible = false;
+            refreshTargets();
+          } else hunter.brain.hit();
+          state.hp[1] = hunters.reduce((sum,h) => sum+h.hp, 0) / hunters.length;
+        } else {
+          state.hp[victim] = Math.max(0, state.hp[victim] - amount);
+        }
         updateHud();
         showDamage(victim, zone, amount);
         send({ type: "damage", victim, hp: state.hp[victim], amount, zone, point: point.toArray() });
@@ -405,7 +429,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
           // Both players clip the visual to cover. Only the host resolves damage.
           raycaster.set(previous, direction.normalize());
           raycaster.far = length;
-          const hits = raycaster.intersectObjects([...avatars[1 - bullet.owner].parts, ...coverMeshes], false);
+          const hits = raycaster.intersectObjects([...targets[1 - bullet.owner], ...coverMeshes], false);
           if (hits.length) {
             bullet.pos.copy(hits[0].point);
             hitBullet(bullet, hits[0].point, hits[0].object);
@@ -559,13 +583,16 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         if (clearSight(eye,point)) return point;
       }
     };
-    const hunterShot = (origin: THREE.Vector3, target: THREE.Vector3) => {
+    const hunterShot = (hunter: Hunter, origin: THREE.Vector3, target: THREE.Vector3) => {
       const aim = target.clone().sub(origin);
       const range = aim.length();
       // The hunter estimates drop and drift, then fires a normal simulated round.
       const gun = WEAPONS[guns[1]];
       const flight = Math.expm1(gun.drag*range)/(gun.drag*gun.speed);
-      const spread = hunter?.attempts === 0 ? 2.5 : 0.65+Math.random()*0.85;
+      const first = hunter.attempts === 0;
+      const spread = swarm ? 2.25+Math.random()*1.5
+        : initial.difficulty === "hard" ? (first ? 1.35 : 0.43+Math.random()*0.55)
+        : first ? 2.5 : 0.65+Math.random()*0.85;
       aim.x += (Math.random()*2-1)*spread - state.wind*(flight-range/gun.speed);
       aim.y += 4.905*flight*flight*(1-gun.drag*range/3) - range*9.81*300/(2*gun.speed**2) + (Math.random()-0.5)*spread;
       addBullet(1,origin.toArray(),aim.normalize().toArray(),true);
@@ -574,7 +601,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       camera.getWorldDirection(direction);
       raycaster.set(camera.position, direction);
       raycaster.far = 1100;
-      const hits = raycaster.intersectObjects([...avatars[enemy].parts, ...coverMeshes], false);
+      const hits = raycaster.intersectObjects([...targets[enemy], ...coverMeshes], false);
       if (hits[0]) lastDistance = Math.round(hits[0].distance);
       else if (winter) lastDistance = 0;
       setHud((current) => ({ ...current, distance: lastDistance, aimed: state.aim }));
@@ -594,9 +621,18 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       lastFrame = now;
       const oldX = poses[local].x, oldZ = poses[local].z;
       updateMovement(dt);
-      if (hunter && !paused && state.running) {
-        hunter.step(dt,poses[1],movement[1],performance.now() >= state.fireUnlockAt,observePlayer,hunterShot);
-        updateAvatar(1);
+      if (solo && !paused && state.running) {
+        squadCooldown -= dt;
+        const unlocked = performance.now() >= state.fireUnlockAt;
+        for (const { actor, brain, hp } of hunters) {
+          if (!hp) continue;
+          // Let everyone peek independently, but stagger shots across the squad.
+          brain.step(dt,poses[actor],movement[actor],unlocked,observePlayer,(eye,target) => {
+            hunterShot(brain,eye,target);
+            if (swarm) squadCooldown = 2.4 + Math.random()*1.6;
+          }, squadCooldown <= 0);
+          updateAvatar(actor);
+        }
       }
       const offset = state.aim && state.running ? breath.sample(now) : null;
       camera.rotation.y = yaw + (offset?.x ?? 0);
@@ -631,7 +667,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
           state.seconds--;
           setHud((current) => ({ ...current, seconds: state.seconds }));
           send({ type: "time", seconds: state.seconds });
-          if (state.seconds <= 0) endRound(state.hp[0] === state.hp[1] ? null : state.hp[0] > state.hp[1] ? 0 : 1);
+          if (state.seconds <= 0) endRound(swarm ? 1 : state.hp[0] === state.hp[1] ? null : state.hp[0] > state.hp[1] ? 0 : 1);
         }
       }
       snow?.update(state.wind, dt, state.aim);
@@ -793,7 +829,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       renderer.dispose();
       mount.removeChild(renderer.domElement);
     };
-  }, [initial, role, send, register, solo]);
+  }, [initial, role, send, register, solo, swarm]);
 
   const local = role === "host" ? 0 : 1;
   const enemy = 1 - local;
@@ -815,7 +851,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         <div className="health-panel"><span>CAN</span><strong>{hud.hp[local]}</strong><div className="health-track"><i style={{ width: `${hud.hp[local]}%` }} /></div><div className="stance">{stanceLabel}</div>
           {fireLabel && hud.running && <div className="fire-label">{fireLabel}</div>}
         </div>
-        <div className="enemy-health"><span>{initial.names[enemy]}</span><div className="health-track"><i style={{ width: `${hud.hp[enemy]}%` }} /></div></div>
+        <div className="enemy-health"><span>{swarm ? `Kalan Avcı · ${hud.remaining}/10` : initial.names[enemy]}</span><div className="health-track"><i style={{ width: `${hud.hp[enemy]}%` }} /></div></div>
       </div>
       {hud.aimed ? (
         <div className="scope-ui">
@@ -849,7 +885,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         {initial.map === "mountain" && <span>Beyaz kamuflajlı rakibi namlu parlamasından bul. Kar sırtlarına yürüyerek çık, çukurlarda gizlen.</span>}
         {initial.map === "canyon" && <span>Kayaların eğimli yüzünden yürüyerek zirveye çık.</span>}
         {initial.map === "industrial" && <span>Sarı kenarlı merdivenlerden yürüyerek çatıya çık.</span>}
-        <span>{solo ? "Sağ tıkla dürbünü aç · Karşıda Avcı’yı bul · Esc ile duraklat" : "Fare hareketiyle bak · ESC ile fareyi serbest bırak"}</span><button onClick={onLeave}>{solo ? "Ana menü" : "Odadan çık"}</button></div></div>}
+        <span>{swarm ? "3 dakikada 10 Avcı’yı yen · Sağ tıkla dürbünü aç · Esc ile duraklat" : solo ? "Sağ tıkla dürbünü aç · Karşıda Avcı’yı bul · Esc ile duraklat" : "Fare hareketiyle bak · ESC ile fareyi serbest bırak"}</span><button onClick={onLeave}>{solo ? "Ana menü" : "Odadan çık"}</button></div></div>}
       {hud.finished && <button className="rematch-button return-home" onClick={onLeave}>Ana menü</button>}
     </main>
   );

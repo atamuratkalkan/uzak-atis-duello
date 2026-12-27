@@ -8,7 +8,13 @@ import { RangeSky } from "../components/range-sky";
 import { GameMessage, MAPS, MapId, WEAPONS, WeaponId } from "../lib/duel-config";
 
 type Room = { code: string; token: string; role: "host" | "guest" };
-export type Match = { map: MapId; wind: number; round: number; scores: [number, number]; weapons: [WeaponId, WeaponId]; names: [string, string] };
+const levels = [
+  { id: "normal", label: "Normal", hint: "Avcı siper değiştirir. Namlu parlamasını izle, bir sonraki çıkışını yakala." },
+  { id: "hard", label: "Zor", hint: "Avcı daha hızlı nişan alır, daha isabetli ateş eder ve daha çabuk saklanır." },
+  { id: "swarm", label: "1’e 10", hint: "3 dakika içinde 10 Avcı’yı da yen. Her birinin 100 canı var." },
+] as const;
+type Difficulty = typeof levels[number]["id"];
+export type Match = { difficulty?: Difficulty; map: MapId; wind: number; round: number; scores: [number, number]; weapons: [WeaponId, WeaponId]; names: [string, string] };
 type RoomApiResult = Room & { error?: string; joined?: boolean; offer?: string; answer?: string };
 
 async function roomApi(payload: Record<string, unknown>) {
@@ -52,6 +58,7 @@ function setGameUrl(path: string) {
 
 export default function Home() {
   const [solo, setSolo] = useState(true);
+  const [difficulty, setDifficulty] = useState<Difficulty>("normal");
   const [sound, setSound] = useState(true);
   const [inviteCode, setInviteCode] = useState("");
   const [room, setRoom] = useState<Room | null>(null);
@@ -295,9 +302,17 @@ export default function Home() {
         <h2>Tüfeğini seç</h2>
         <RifleCards value={weapon} choose={setWeapon}/>
         {!room && solo ? <>
-          <p className="mode-hint">Avcı 2.0 siper değiştirir. Namlu parlamasını izle, bir sonraki çıkışını yakala. 3 tur kazanan maçı alır.</p>
+          <div className="difficulty" role="group" aria-label="Avcı zorluğu">
+            <span>Avcı zorluğu</span>
+            {levels.map(level => (
+              <button key={level.id} aria-pressed={difficulty === level.id} onClick={() => setDifficulty(level.id)}>
+                {level.label}
+              </button>
+            ))}
+          </div>
+          <p className="mode-hint" aria-live="polite">{levels.find(level => level.id === difficulty)?.hint} 3 tur kazanan maçı alır.</p>
           <button className="primary-button solo-start" onClick={() => setMatch({
-            map, wind: randomWind(map), round: 1, scores: [0,0], weapons: [weapon,"balanced"], names: [name.trim() || "Oyuncu","Avcı"],
+            map, difficulty, wind: randomWind(map), round: 1, scores: [0,0], weapons: [weapon,"balanced"], names: [name.trim() || "Oyuncu", difficulty === "swarm" ? "Avcılar" : difficulty === "hard" ? "Zor Avcı" : "Avcı"],
           })}><Play size={17} fill="currentColor"/> Tek kişilik oyna</button>
         </> : !room ? (
           <div className="join-box">

@@ -36,6 +36,35 @@ export const positions: Record<MapId, Cover[]> = {
   ],
 };
 
+// In 1v10 each hunter owns a separate route with two ways out of cover.
+export const squadPosts: Record<MapId, Cover[]> = {
+  industrial: [
+    ...positions.industrial,
+    { hide: [3.7,37.6], peek: [[2,37.6],[5.5,37.6]], prone: true },
+    { hide: [-5.1,45.5], peek: [[-7,45.5],[-3.3,45.5]], prone: true },
+    { hide: [16,49.5], peek: [[14,49.5],[18,49.5]], prone: true },
+    { hide: [-17.8,35], peek: [[-19,35],[-15.8,35]], prone: true },
+    { hide: [7,64.5], peek: [[5,64.5],[9,64.5]], prone: true },
+    { hide: [-9,66.5], peek: [[-11,66.5],[-7,66.5]], prone: true },
+  ],
+  canyon: [
+    ...positions.canyon.slice(0,4),
+    { hide: [-36,13], peek: [[-37,19],[-34,19]], prone: true },
+    { hide: [34,10], peek: [[32,14],[35,15]], prone: true },
+    { hide: [-25,38], peek: [[-27,43],[-23,44]], prone: true },
+    { hide: [16,29], peek: [[14,35],[18,35]], prone: true },
+    { hide: [-8,49], peek: [[-12,45],[-7,45]], prone: true },
+    { hide: [28,46], peek: [[26,52],[31,54]], prone: true },
+  ],
+  mountain: [
+    ...positions.mountain,
+    { hide: [-29,13], peek: [[-28,19],[-25,19]], prone: true },
+    { hide: [10,25], peek: [[10,19],[14,19]], prone: true },
+    { hide: [-34,39], peek: [[-37,46],[-32,46]], prone: true },
+    { hide: [34,46], peek: [[31,53],[37,53]], prone: true },
+  ],
+};
+
 const between = (a:number,b:number) => a + (b-a)*Math.random();
 const pick = <T,>(items:T[]) => items[Math.floor(Math.random()*items.length)];
 const separation = (a:Point,b:Point) => Math.hypot(a[0]-b[0],a[1]-b[1]);
@@ -62,21 +91,22 @@ export class Hunter {
 
   constructor(map:MapId, private distance:number, private shotInterval:number,
     private floor:(x:number,z:number)=>number,
-    private clear:(from:THREE.Vector3,to:THREE.Vector3)=>boolean) {
+    private clear:(from:THREE.Vector3,to:THREE.Vector3)=>boolean,
+    private hard = false, private post?: Cover) {
     this.spots = positions[map];
     this.spot = pick(this.spots);
   }
 
   reset(bot:Pose, move:Movement) {
     const opening = this.spots.filter(s => s !== this.spot && Math.abs(s.hide[0]) <= 10);
-    this.spot = pick(opening);
+    this.spot = this.post ?? pick(opening);
     this.previous = undefined;
     this.lastPeek = this.lastSeen = this.sight = undefined;
     this.phase = "hide";
     this.path = [];
     this.attempts = this.cooldown = this.retreatDelay = 0;
     this.changeCover = this.feint = false;
-    this.timer = between(2.8,3.7);
+    this.timer = this.post ? between(2.9,8) : between(2.8,3.7);
     bot.x = this.spot.hide[0];
     bot.z = this.spot.hide[1]-this.distance;
     move.height = move.ground = this.floor(bot.x,bot.z);
@@ -120,7 +150,7 @@ export class Hunter {
   hit() {
     this.changeCover = true;
     if (this.phase === "aim" || this.phase === "approach") this.withdraw(between(0.07,0.19));
-    if (this.phase === "hide") this.timer = Math.min(this.timer,0.35);
+    if (this.phase === "hide" && !this.post) this.timer = Math.min(this.timer,0.35);
   }
 
   private walk(bot:Pose,move:Movement,dt:number,speed:number) {
@@ -141,7 +171,7 @@ export class Hunter {
   // the same body pose and scene geometry as a human opponent.
   step(dt:number, bot:Pose, move:Movement, unlocked:boolean,
     observe:(eye:THREE.Vector3)=>THREE.Vector3|undefined,
-    fire:(eye:THREE.Vector3,target:THREE.Vector3)=>void) {
+    fire:(eye:THREE.Vector3,target:THREE.Vector3)=>void, canFire=true) {
     this.timer -= dt;
     this.cooldown -= dt;
     move.step(dt);
@@ -150,7 +180,7 @@ export class Hunter {
       case "hide": {
         move.stance = hideStance;
         if (this.timer>0 || !unlocked) break;
-        if (this.changeCover) {
+        if (this.changeCover && !this.post) {
           this.changeCover=false;
           this.relocate();
           break;
@@ -169,7 +199,7 @@ export class Hunter {
         move.stance=0;
         if (this.walk(bot,move,dt,this.pace) && move.bend===0) {
           this.phase="aim";
-          this.aimTime=between(0.82,1.56);
+          this.aimTime=this.hard ? between(0.47,0.9) : between(0.82,1.56);
           this.timer=this.feint ? between(0.24,0.46) : this.aimTime+0.55;
           this.seenFor=this.checkIn=0;
           this.sight=undefined;
@@ -186,14 +216,14 @@ export class Hunter {
           this.sight=target;
         }
         if (this.sight) this.seenFor+=dt;
-        if (!this.feint && unlocked && this.cooldown<=0 && this.sight && this.seenFor>=this.aimTime) {
+        if (!this.feint && unlocked && canFire && this.cooldown<=0 && this.sight && this.seenFor>=this.aimTime) {
           // A final visibility check stops a shot if the player ducked away.
           if (observe(eye)) {
             fire(eye,this.sight);
             this.attempts++;
             this.cooldown=this.shotInterval;
           }
-          this.withdraw(between(0.08,0.21));
+          this.withdraw(this.hard ? between(0.04,0.1) : between(0.08,0.21));
         } else if (this.timer<=0) this.withdraw(0);
         break;
       }
@@ -203,7 +233,7 @@ export class Hunter {
         move.stance=hideStance;
         if (this.walk(bot,move,dt,7.8) && move.bend===hideStance) {
           this.phase="hide";
-          this.timer=between(0.55,1.25);
+          this.timer=this.post ? between(1.4,4.5) : this.hard ? between(0.32,0.75) : between(0.55,1.25);
           this.changeCover=true;
         }
         break;
