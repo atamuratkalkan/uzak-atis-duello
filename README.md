@@ -17,7 +17,7 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 - **Tek kişilik** seçiliyken haritayı, tüfeğini ve Avcı zorluğunu seç. **Tek kişilik oyna** düğmesine basıp oyun ekranına tıkla. Avcı 2.0 kayaların, kar sırtlarının ve kasaların arkasından çıkar. Bazen sadece bakıp geri çekilir. Namlu parlamasını izle ve bir sonraki çıkışını yakala. Esc ile duraklatabilir veya ana menüye dönebilirsin. Oda ekranında **Tek kişilik · Odadan çık** ile tek kişilik menüye geçebilirsin.
   - **Normal** mevcut Avcı 2.0 davranışını korur.
   - **Zor** daha hızlı nişan alır, daha az sapmayla ateş eder ve daha hızlı geri çekilir.
-  - **1’e 10** modunda 10 Avcı aynı anda sahadadır. Her biri kendi siperinden iki farklı noktaya çıkar ve 100 canla başlar. Atışları aralıklıdır. 3 dakika dolmadan hepsini yenmelisin. Canın veya süren biterse turu Avcılar kazanır. Her turda tüm Avcılar yeniden doğar.
+  - **1’e 10** modunda her tura 200 canla başlarsın. 10 Avcı aynı anda sahadadır. Her biri kendi siperinden iki farklı noktaya çıkar ve 100 canla başlar. Atışları aralıklıdır. 3 dakika dolmadan hepsini yenmelisin. Canın veya süren biterse turu Avcılar kazanır. Her turda tüm Avcılar yeniden doğar.
 - **Arkadaşla oyna** bölümünde oda kurup bağlantıyı paylaş. Arkadaşın bağlandığında düelloyu başlat.
 - Her turun ilk 3 saniyesinde hareket edebilir ve nişan alabilirsin. Geri sayım bitince ateş edebilirsin.
 - Kartlarda güç, atış hızı ve sekme 3 üzerinden gösterilir. Ağır en yüksek hasarı verir, Seri en sık ateş eder.
@@ -27,7 +27,7 @@ Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Clou
 - Sanayi Bölgesi’nde merkezler arası 250 metre. İki tarafta da altı ev var. Sarı kenarlı dış merdivenlerden yürüyerek çatıya çıkabilir, çatıdaki ve sokaktaki küçük kasaların arkasına sığınabilirsin.
 - Mermi çıkış hızı Ağır’da 1.600 m/s, Dengeli’de 1.100 m/s ve Seri’de 900 m/s. Ağır en fazla, Dengeli orta düzeyde, Seri çok az seker. Seri yarı otomatiktir. Her tıklamada bir mermi atar. İlk üç atışı peş peşe yapabilirsin. Üçüncü atışın ardından 1,5 saniye beklersin. Can göstergesinin altında kalan atış sayısını ve bekleme süresini görebilirsin.
 - Rakibe verdiğin hasar yeşil, aldığın hasar kırmızı yazıyla görünür.
-- 100 can, 3 dakikalık turlar, 3 tur galibiyetine ulaşan oyuncu maçı kazanır.
+- 1’e 10 dışında 100 can, 3 dakikalık turlar, 3 tur galibiyetine ulaşan oyuncu maçı kazanır.
 - Mermi uçuşu yerçekimi, karesel hava direnci ve rüzgârla güncellenir. Mermi yolunun her adımında nesnelerle kesişme kontrol edilir.
 - Kendi merminin izini sarı, rakibinkini açık mavi görürsün. Parlak uç merminin anlık konumunu, arkasında silinen çizgi son 0,32 saniyede izlediği yolu gösterir.
 - Dürbün mesafe ve rüzgârı gösterir; 300 m sıfırlama ve açısal nişangâh çizgileri vardır.

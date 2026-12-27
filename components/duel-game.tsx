@@ -64,6 +64,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
   const [weather,setWeather]=useState("");
   const skip=useRef(()=>{});
   const swarm = solo && initial.difficulty === "swarm";
+  const maxHealth = swarm ? 200 : 100;
   const soundRef = useRef<DuelSound | null>(null);
   const settings = useRef({sound,toggleSound});
   settings.current = {sound,toggleSound};
@@ -74,7 +75,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
   const mountRef = useRef<HTMLDivElement>(null);
   const rematchRef = useRef<() => void>(() => {});
   const [hud, setHud] = useState<Hud>({
-    remaining: swarm ? 10 : 1, hp: [100, 100], scores: initial.scores, round: initial.round, seconds: 180,
+    remaining: swarm ? 10 : 1, hp: [maxHealth, 100], scores: initial.scores, round: initial.round, seconds: 180,
     wind: initial.wind, distance: 0, aimed: false, zoom: 1, notice: "", overlay: "Düello başlıyor", running: true, finished: false,
   });
   const [locked, setLocked] = useState(false);
@@ -101,7 +102,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
     const gun = WEAPONS[guns[local]];
     const scope = new ScopeZoom(gun);
     const state = {
-      hp: [100, 100] as [number, number],
+      hp: [maxHealth, 100] as [number, number],
       scores: [...initial.scores] as [number, number],
       round: initial.round,
       seconds: 180,
@@ -331,7 +332,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       setStanceLabel(STANCES[0]);
       lastDistance = 2*distance;
       lastKill = undefined;
-      state.hp = [100, 100];
+      state.hp = [maxHealth, 100];
       state.scores = [...scores] as [number, number];
       state.round = round;
       state.seconds = 180;
@@ -978,7 +979,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       renderer.dispose();
       mount.removeChild(renderer.domElement);
     };
-  }, [initial, role, send, register, solo, swarm, practice]);
+  }, [initial, role, send, register, solo, swarm, practice, maxHealth]);
 
   const local = role === "host" ? 0 : 1;
   const enemy = 1 - local;
@@ -998,7 +999,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         <div className="game-timer">{practice?"Poligon":<>{mins}:{secs} <span>· {hud.round}. TUR</span></>}</div>
       </div>
       {practice ? <div className="range-result">{result||"Merkezi hedefle"}{fireLabel&&<small>{fireLabel}</small>}</div> : <div className="health-panels">
-        <div className="health-panel"><span>CAN</span><strong>{hud.hp[local]}</strong><div className="health-track"><i style={{ width: `${hud.hp[local]}%` }} /></div><div className="stance">{stanceLabel}</div>
+        <div className="health-panel"><span>CAN</span><strong>{hud.hp[local]}</strong><div className="health-track"><i style={{ width: `${100 * hud.hp[local] / maxHealth}%` }} /></div><div className="stance">{stanceLabel}</div>
           {fireLabel && hud.running && <div className="fire-label">{fireLabel}</div>}
         </div>
         <div className="enemy-health"><span>{swarm ? `Kalan Avcı · ${hud.remaining}/10` : initial.names[enemy]}</span><div className="health-track"><i style={{ width: `${hud.hp[enemy]}%` }} /></div></div>

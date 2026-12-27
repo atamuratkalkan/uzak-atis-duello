@@ -11,7 +11,7 @@ type Room = { code: string; token: string; role: "host" | "guest" };
 const levels = [
   { id: "normal", label: "Normal", hint: "Avcı siper değiştirir. Namlu parlamasını izle, bir sonraki çıkışını yakala." },
   { id: "hard", label: "Zor", hint: "Avcı daha hızlı nişan alır, daha isabetli ateş eder ve daha çabuk saklanır." },
-  { id: "swarm", label: "1’e 10", hint: "3 dakika içinde 10 Avcı’yı da yen. Her birinin 100 canı var." },
+  { id: "swarm", label: "1’e 10", hint: "Senin 200, her Avcı’nın 100 canı var. 3 dakikada 10 Avcı’yı yen." },
 ] as const;
 type Difficulty = typeof levels[number]["id"];
 export type Match = { seed?: number; practice?: import("../lib/field").Practice; difficulty?: Difficulty; map: MapId; wind: number; round: number; scores: [number, number]; weapons: [WeaponId, WeaponId]; names: [string, string] };
