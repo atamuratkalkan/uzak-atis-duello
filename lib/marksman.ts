@@ -232,7 +232,7 @@ export function makeMarksman(map:MapId, weapon:WeaponId, hidden=false) {
     if(flat>.6)axis.set(0,0,along.x<0?-1:1);
     drop(0);
   }
-  function animate(dt:number,bend:number,aim=false,pitch=0,hold=false,peek=0,hide=false) {
+  function animate(dt:number,bend:number,aim=false,pitch=0,hold=false,peek=0,hide=0) {
     if(dead) { if(fallTime<.67)drop(fallTime+dt); return; }
     const down=Math.min(1,bend);
     flat=Math.max(0,bend-1);
@@ -250,7 +250,7 @@ export function makeMarksman(map:MapId, weapon:WeaponId, hidden=false) {
     const speed=travel.length(), walk=clamp(speed/2,0,1);
     focus=damp(focus,aim?1:0,16,dt);
     lean=damp(lean,peek,18,dt);
-    tuck=damp(tuck,hide?1:0,17,dt);
+    tuck=damp(tuck,hide,17,dt);
     stride+=dt*Math.min(15,speed*3.3);
     const swing=Math.sin(stride)*walk;
     const run=clamp((speed-3)/4,0,1)*(1-focus)*(1-down);

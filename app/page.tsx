@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { DuelGame } from "../components/duel-game";
 import { Crosshair, UserRound, UsersRound, Volume2, VolumeX, Play } from "lucide-react";
 import { RifleCards } from "../components/rifle-cards";
+import { MarksmanPreview } from "../components/marksman-preview";
 import { RangeSky } from "../components/range-sky";
 import { GameMessage, MAPS, MapId, WEAPONS, WeaponId } from "../lib/duel-config";
 
@@ -11,7 +12,7 @@ type Room = { code: string; token: string; role: "host" | "guest" };
 const levels = [
   { id: "normal", label: "Normal", hint: "Avcı siper değiştirir. Namlu parlamasını izle, bir sonraki çıkışını yakala." },
   { id: "hard", label: "Zor", hint: "Avcı daha hızlı nişan alır, daha isabetli ateş eder ve daha çabuk saklanır." },
-  { id: "swarm", label: "1’e 10", hint: "Senin 200, her Avcı’nın 100 canı var. 3 dakikada 10 Avcı’yı yen." },
+  { id: "swarm", label: "1’e 10", hint: "Senin 200, her Avcı’nın 100 canı var. 10 Avcı’yı yen." },
 ] as const;
 type Difficulty = typeof levels[number]["id"];
 export type Match = { seed?: number; practice?: import("../lib/field").Practice; difficulty?: Difficulty; map: MapId; wind: number; round: number; scores: [number, number]; weapons: [WeaponId, WeaponId]; names: [string, string] };
@@ -80,28 +81,36 @@ export default function Home() {
   const weaponRef = useRef(weapon);
   const mapRef = useRef(map);
   const roomRequest = useRef(0);
-  nameRef.current = name;
-  weaponRef.current = weapon;
-  mapRef.current = map;
+  useEffect(() => {
+    nameRef.current = name;
+    weaponRef.current = weapon;
+    mapRef.current = map;
+  }, [name,weapon,map]);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("harita") === "sanayi") setMap("industrial");
-    if (params.get("harita") === "dag") setMap("mountain");
-    if(params.get("mod")==="poligon"&&!params.has("oda"))setRange(true);
-    const code = params.get("mod") === "tek" ? null : params.get("oda");
-    if (code) {
-      if (/^(?:[0-9]{4}|[A-HJ-NP-Z2-9]{8})$/i.test(code)) setInviteCode(code.toUpperCase());
-      setSolo(false);
-    }
-    setSound(localStorage.getItem("duel-sound") !== "off");
-    const saved = sessionStorage.getItem("duel-room");
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved) as Room;
-        if (parsed.code === code) setRoom(parsed);
-      } catch { /* no saved room */ }
-    }
+    // Read client-only route and storage after hydration, before the first interaction.
+    let current = true;
+    queueMicrotask(() => {
+      if (!current) return;
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("harita") === "sanayi") setMap("industrial");
+      if (params.get("harita") === "dag") setMap("mountain");
+      if(params.get("mod")==="poligon"&&!params.has("oda"))setRange(true);
+      const code = params.get("mod") === "tek" ? null : params.get("oda");
+      if (code) {
+        if (/^(?:[0-9]{4}|[A-HJ-NP-Z2-9]{8})$/i.test(code)) setInviteCode(code.toUpperCase());
+        setSolo(false);
+      }
+      setSound(localStorage.getItem("duel-sound") !== "off");
+      const saved = sessionStorage.getItem("duel-room");
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved) as Room;
+          if (parsed.code === code) setRoom(parsed);
+        } catch { /* no saved room */ }
+      }
+    });
+    return () => {current=false};
   }, []);
 
   const send = useCallback((message: GameMessage) => {
@@ -202,7 +211,6 @@ export default function Home() {
       }
     }
 
-    setStatus(room.role === "host" ? "Arkadaş bekleniyor…" : "Odaya bağlanılıyor…");
     void poll();
     return () => {
       closed = true;
@@ -210,7 +218,7 @@ export default function Home() {
       channelRef.current = null;
       peer.close();
     };
-  }, [room?.code, room?.token, room?.role]);
+  }, [room]);
 
   useEffect(() => { send({ type: "loadout", name, weapon }); }, [name, weapon, send]);
   useEffect(() => { if (room?.role === "host") send({ type: "map", map }); }, [map, room?.role, send]);
@@ -223,6 +231,7 @@ export default function Home() {
       if (request !== roomRequest.current) return;
       sessionStorage.setItem("duel-room", JSON.stringify(next));
       setGameUrl(`/?oda=${next.code}`);
+      setStatus("");
       setRoom(next);
     } catch (error) { if (request === roomRequest.current) setStatus(error instanceof Error ? error.message : "Oda açılamadı."); }
   }
@@ -240,6 +249,7 @@ export default function Home() {
       if (request !== roomRequest.current) return;
       sessionStorage.setItem("duel-room", JSON.stringify(next));
       setGameUrl(`/?oda=${next.code}`);
+      setStatus("");
       setRoom(next);
     } catch (error) { if (request === roomRequest.current) setStatus(error instanceof Error ? error.message : "Odaya girilemedi."); }
   }
@@ -293,63 +303,68 @@ export default function Home() {
     <main className="lobby-shell">
       <RangeSky />
       <section className="lobby-card">
-        <header className="title-row"><h1><Crosshair aria-hidden="true"/> UZAK <em>ATIŞ</em></h1>
-          <button className="sound-switch" aria-pressed={sound} onClick={toggleSound}>{sound ? <Volume2/> : <VolumeX/>} Ses {sound ? "açık" : "kapalı"}</button>
-        </header>
-        <div className="modes">
-          <button aria-pressed={!room && solo && !range} onClick={()=>{selectSolo();setRange(false)}}><UserRound/>{room ? "Tek kişilik · Odadan çık" : "Tek kişilik"}</button>
-          <button aria-pressed={!!room || !solo} onClick={()=>{setRange(false); if (solo) setGameUrl("/"); setSolo(false);}}><UsersRound/>Arkadaşla oyna</button>
-          {!room && <button aria-pressed={range} onClick={()=>{selectSolo();setRange(true);setGameUrl("/?mod=poligon")}}><Crosshair/>Poligon</button>}
+        <div className="lobby-setup">
+          <header className="title-row"><h1><Crosshair aria-hidden="true"/> UZAK <em>ATIŞ</em></h1>
+            <button className="sound-switch" aria-pressed={sound} onClick={toggleSound}>{sound ? <Volume2/> : <VolumeX/>} Ses {sound ? "açık" : "kapalı"}</button>
+          </header>
+          <div className="modes">
+            <button aria-pressed={!room && solo && !range} onClick={()=>{selectSolo();setRange(false)}}><UserRound/>{room ? "Tek kişilik · Odadan çık" : "Tek kişilik"}</button>
+            <button aria-pressed={!!room || !solo} onClick={()=>{setRange(false); if (solo) setGameUrl("/"); setSolo(false);}}><UsersRound/>Arkadaşla oyna</button>
+            {!room && <button aria-pressed={range} onClick={()=>{selectSolo();setRange(true);setGameUrl("/?mod=poligon")}}><Crosshair/>Poligon</button>}
+          </div>
+          {range ? <div className="range-settings">
+            <label>Mesafe<select value={metres} onChange={e=>setMetres(+e.target.value)}>{Array.from({length:10},(_,i)=><option key={i} value={(i+1)*100}>{(i+1)*100} m</option>)}</select></label>
+            <label>Hedef<select value={Number(moving)} onChange={e=>setMoving(!!+e.target.value)}><option value={0}>Sabit</option><option value={1}>Hareketli</option></select></label>
+            <label>Rüzgâr · {wind===0?"Sakin":(wind>0?"→ ":"← ")+Math.abs(wind)+" m/sn"}<input type="range" min="-16" max="16" value={wind} onChange={e=>setWind(+e.target.value)}/></label>
+          </div> : <div className="setup-grid">
+            <label>İsmin<input value={name} maxLength={24} onChange={(event) => setName(event.target.value)} /></label>
+            <label>Harita<select value={map} disabled={room?.role === "guest"} onChange={(event) => setMap(event.target.value as MapId)}>{Object.entries(MAPS).map(([id, item]) => <option key={id} value={id}>{item.name} · {item.description.split(" · ")[0]}</option>)}</select></label>
+          </div>}
         </div>
-        {range ? <div className="range-settings">
-          <label>Mesafe<select value={metres} onChange={e=>setMetres(+e.target.value)}>{Array.from({length:10},(_,i)=><option key={i} value={(i+1)*100}>{(i+1)*100} m</option>)}</select></label>
-          <label>Hedef<select value={Number(moving)} onChange={e=>setMoving(!!+e.target.value)}><option value={0}>Sabit</option><option value={1}>Hareketli</option></select></label>
-          <label>Rüzgâr · {wind===0?"Sakin":(wind>0?"→ ":"← ")+Math.abs(wind)+" m/sn"}<input type="range" min="-16" max="16" value={wind} onChange={e=>setWind(+e.target.value)}/></label>
-        </div> : <div className="setup-grid">
-          <label>İsmin<input value={name} maxLength={24} onChange={(event) => setName(event.target.value)} /></label>
-          <label>Harita<select value={map} disabled={room?.role === "guest"} onChange={(event) => setMap(event.target.value as MapId)}>{Object.entries(MAPS).map(([id, item]) => <option key={id} value={id}>{item.name} · {item.description.split(" · ")[0]}</option>)}</select></label>
-        </div>}
-        <h2>Tüfeğini seç</h2>
-        <RifleCards value={weapon} choose={setWeapon}/>
-        {range ? <>
-          <p className="mode-hint">Süre sınırı yok. Her atıştan sonra merkezden sapmanı santimetre olarak gör.</p>
-          <button className="primary-button solo-start" onClick={()=>setMatch({map:"industrial",wind,practice:{metres,moving},round:1,scores:[0,0],weapons:[weapon,"balanced"],names:["Sen","Hedef"]})}><Play size={17}/> Poligona gir</button>
-        </> : !room && solo ? <>
-          <div className="difficulty" role="group" aria-label="Avcı zorluğu">
-            <span>Avcı zorluğu</span>
-            {levels.map(level => (
-              <button key={level.id} aria-pressed={difficulty === level.id} onClick={() => setDifficulty(level.id)}>
-                {level.label}
-              </button>
-            ))}
-          </div>
-          <p className="mode-hint" aria-live="polite">{levels.find(level => level.id === difficulty)?.hint} 3 tur kazanan maçı alır.</p>
-          <button className="primary-button solo-start" onClick={() => setMatch({
-            seed: Math.floor(Math.random()*8), map, difficulty, wind: randomWind(map), round: 1, scores: [0,0], weapons: [weapon,"balanced"], names: [name.trim() || "Oyuncu", difficulty === "swarm" ? "Avcılar" : difficulty === "hard" ? "Zor Avcı" : "Avcı"],
-          })}><Play size={17} fill="currentColor"/> Tek kişilik oyna</button>
-        </> : !room ? (
-          <div className="join-box">
-            <button className="primary-button" onClick={createRoom}>Oda kur</button>
-            <div className="join-row">
-              <input aria-label="Oda kodu" placeholder="4 haneli kod" inputMode="numeric" maxLength={4}
-                value={inviteCode} onChange={event => setInviteCode(event.target.value.replace(/\D/g, "").slice(0,4))}
-                onKeyDown={event => { if (event.key === "Enter") void joinRoom(); }} />
-              <button onClick={joinRoom} disabled={!canJoin}>Odaya gir</button>
+        <MarksmanPreview map={range?"industrial":map} weapon={weapon} metres={range?metres:undefined}/>
+        <div className="lobby-gear">
+          <h2>Tüfeğini seç</h2>
+          <RifleCards value={weapon} choose={setWeapon}/>
+          {range ? <>
+            <p className="mode-hint">Süre sınırı yok. Her atıştan sonra merkezden sapmanı santimetre olarak gör.</p>
+            <button className="primary-button solo-start" onClick={()=>setMatch({map:"industrial",wind,practice:{metres,moving},round:1,scores:[0,0],weapons:[weapon,"balanced"],names:["Sen","Hedef"]})}><Play size={17}/> Poligona gir</button>
+          </> : !room && solo ? <>
+            <div className="difficulty" role="group" aria-label="Avcı zorluğu">
+              <span>Avcı zorluğu</span>
+              {levels.map(level => (
+                <button key={level.id} aria-pressed={difficulty === level.id} onClick={() => setDifficulty(level.id)}>
+                  {level.label}
+                </button>
+              ))}
             </div>
-          </div>
-        ) : (
-          <div className="room-box">
-            <div className="room-code"><span>ODA KODU</span><strong>{room.code}</strong></div>
-            <button onClick={() => void copyInvite(room.code)}>Bağlantıyı kopyala</button>
-            <p>{connected ? `${remoteName} bağlandı` : status}</p>
-            {!connected && (status.includes("kurulamadı") || status.includes("koptu")) && <button onClick={room.role === "host" ? createRoom : leave}>{room.role === "host" ? "Yeni oda aç" : "Ana menüye dön"}</button>}
-          </div>
-        )}
-        {room && <button className="leave-room" onClick={leave}>Odadan çık</button>}
-        {room?.role === "host" && <button className="primary-button start-button" onClick={startMatch} disabled={!connected}>Düelloyu başlat</button>}
-        {room?.role === "guest" && connected && <p className="waiting-note">Oda sahibi düelloyu başlatacak.</p>}
-        {status && !room && <p className="status-note" role="status">{status}</p>}
-        <p className="controls-note"><span><kbd>WASD</kbd> Hareket</span><span><kbd>E</kbd> Zıpla</span><span><kbd>R</kbd> Çömel / yat / kalk</span><span><kbd>Sağ tık</kbd> Dürbün</span><span><kbd>Tekerlek</kbd> Zoom</span><span><kbd>Sol tık</kbd> Ateş</span><span><kbd>Space</kbd> Nefes tut</span><span><kbd>M</kbd> Ses</span></p>
+            <p className="mode-hint" aria-live="polite">{levels.find(level => level.id === difficulty)?.hint} 3 tur kazanan maçı alır.</p>
+            <button className="primary-button solo-start" onClick={() => setMatch({
+              seed: Math.floor(Math.random()*8), map, difficulty, wind: randomWind(map), round: 1, scores: [0,0], weapons: [weapon,"balanced"], names: [name.trim() || "Oyuncu", difficulty === "swarm" ? "Avcılar" : difficulty === "hard" ? "Zor Avcı" : "Avcı"],
+            })}><Play size={17} fill="currentColor"/> Tek kişilik oyna</button>
+          </> : !room ? (
+            <div className="join-box">
+              <button className="primary-button" onClick={createRoom}>Oda kur</button>
+              <div className="join-row">
+                <input aria-label="Oda kodu" placeholder="4 haneli kod" inputMode="numeric" maxLength={4}
+                  value={inviteCode} onChange={event => setInviteCode(event.target.value.replace(/\D/g, "").slice(0,4))}
+                  onKeyDown={event => { if (event.key === "Enter") void joinRoom(); }} />
+                <button onClick={joinRoom} disabled={!canJoin}>Odaya gir</button>
+              </div>
+            </div>
+          ) : (
+            <div className="room-box">
+              <div className="room-code"><span>ODA KODU</span><strong>{room.code}</strong></div>
+              <button onClick={() => void copyInvite(room.code)}>Bağlantıyı kopyala</button>
+              <p>{connected ? `${remoteName} bağlandı` : status || (room.role === "host" ? "Arkadaş bekleniyor…" : "Odaya bağlanılıyor…")}</p>
+              {!connected && (status.includes("kurulamadı") || status.includes("koptu")) && <button onClick={room.role === "host" ? createRoom : leave}>{room.role === "host" ? "Yeni oda aç" : "Ana menüye dön"}</button>}
+            </div>
+          )}
+          {room && <button className="leave-room" onClick={leave}>Odadan çık</button>}
+          {room?.role === "host" && <button className="primary-button start-button" onClick={startMatch} disabled={!connected}>Düelloyu başlat</button>}
+          {room?.role === "guest" && connected && <p className="waiting-note">Oda sahibi düelloyu başlatacak.</p>}
+          {status && !room && <p className="status-note" role="status">{status}</p>}
+          <p className="controls-note"><span><kbd>WASD</kbd> Hareket</span><span><kbd>E</kbd> Zıpla</span><span><kbd>R</kbd> Çömel / yat / kalk</span><span><kbd>Sağ tık</kbd> Dürbün</span><span><kbd>Tekerlek</kbd> Zoom</span><span><kbd>Sol tık</kbd> Ateş</span><span><kbd>Space</kbd> Nefes tut</span><span><kbd>M</kbd> Ses</span></p>
+        </div>
       </section>
     </main>
   );

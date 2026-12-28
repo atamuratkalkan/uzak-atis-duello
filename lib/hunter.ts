@@ -82,6 +82,7 @@ export class Hunter {
   private seenFor = 0;
   private aimTime = 0;
   private retreatDelay = 0;
+  private transition?: { x:number; z:number; bend:number; duration:number; progress:number };
   private lastPeek?: Point;
   private lastSeen?: THREE.Vector3;
   private sight?: THREE.Vector3;
@@ -89,10 +90,12 @@ export class Hunter {
   private changeCover = false;
   attempts = 0;
   get scoped(){return this.phase==="aim"}
-  get hiding(){return this.phase==="hide" || (this.phase==="withdraw" && this.retreatDelay<=0)}
+  hiding = 1;
   get peek(){
     // Hunters face +Z, so a leftward exit in world space is local right.
-    return this.phase==="approach" && this.lastPeek ? Math.sign(this.spot.hide[0]-this.lastPeek[0]) : 0;
+    if(!this.transition || !this.lastPeek)return 0;
+    const side=Math.sign(this.spot.hide[0]-this.lastPeek[0]);
+    return side * Math.sin(Math.PI*this.transition.progress) * (this.phase==="withdraw" ? .35 : 1);
   }
 
   constructor(map:MapId, private distance:number, private shotInterval:number,
@@ -109,7 +112,9 @@ export class Hunter {
     this.previous = undefined;
     this.lastPeek = this.lastSeen = this.sight = undefined;
     this.phase = "hide";
+    this.hiding = 1;
     this.path = [];
+    this.transition = undefined;
     this.attempts = this.cooldown = this.retreatDelay = 0;
     this.changeCover = this.feint = false;
     this.timer = this.post ? between(2.9,8) : between(2.8,3.7);
@@ -149,7 +154,7 @@ export class Hunter {
   private withdraw(delay:number) {
     this.phase = "withdraw";
     this.retreatDelay = delay;
-    this.path = [this.spot.hide];
+    this.transition = undefined;
     this.sight = undefined;
   }
 
@@ -157,6 +162,33 @@ export class Hunter {
     this.changeCover = true;
     if (this.phase === "aim" || this.phase === "approach") this.withdraw(between(0.07,0.19));
     if (this.phase === "hide" && !this.post) this.timer = Math.min(this.timer,0.35);
+  }
+
+  // Share one eased timeline for the lateral step and the change of stance.
+  // A vertical peek takes time too, even when the two positions coincide.
+  private moveThroughCover(bot:Pose, move:Movement, dt:number) {
+    const out = this.phase==="approach";
+    const [x,advance] = out ? this.lastPeek! : this.spot.hide;
+    const z = advance-this.distance;
+    move.stance = out ? 0 : this.spot.prone ? 2 : 1;
+    if (!this.transition) {
+      const metres = Math.hypot(bot.x-x,bot.z-z);
+      const rise = Math.abs(move.bend-move.stance);
+      const postureTime = (.5 + .31*rise) * (out ? 1 : .86);
+      const duration = Math.max(postureTime,metres/(out ? 2.55 : 3.1))
+        * (this.hard ? .86 : 1) * between(.95,1.09);
+      this.transition = {x:bot.x,z:bot.z,bend:move.bend,duration,progress:0};
+    }
+    const start = this.transition;
+    const t = start.progress = Math.min(1,start.progress+dt/start.duration);
+    const ease = t*t*(3-2*t);
+    bot.x = THREE.MathUtils.lerp(start.x,x,ease);
+    bot.z = THREE.MathUtils.lerp(start.z,z,ease);
+    move.bend = THREE.MathUtils.lerp(start.bend,move.stance,ease);
+    move.height = move.ground = this.floor(bot.x,bot.z);
+    if(t<1)return false;
+    this.transition = undefined;
+    return true;
   }
 
   private walk(bot:Pose,move:Movement,dt:number,speed:number) {
@@ -180,7 +212,7 @@ export class Hunter {
     fire:(eye:THREE.Vector3,target:THREE.Vector3)=>void, canFire=true) {
     this.timer -= dt;
     this.cooldown -= dt;
-    move.step(dt);
+    if(this.phase!=="approach" && this.phase!=="withdraw") move.step(dt);
     const hideStance = this.spot.prone ? 2 : 1;
     switch (this.phase) {
       case "hide": {
@@ -195,18 +227,15 @@ export class Hunter {
         const choices=alternatives.length ? alternatives : this.spot.peek;
         const visible=this.lastSeen && choices.filter(p=>this.clear(this.eye(p,1.62),this.lastSeen!));
         this.lastPeek=pick(visible?.length ? visible : choices);
-        this.path=[this.lastPeek];
-        this.pace=between(3.4,5.8);
         this.phase="approach";
         this.feint = this.attempts>0 && Math.random()<0.13;
         break;
       }
       case "approach":
-        move.stance=0;
-        if (this.walk(bot,move,dt,this.pace) && move.bend===0) {
+        if (this.moveThroughCover(bot,move,dt)) {
           this.phase="aim";
           this.aimTime=this.hard ? between(0.47,0.9) : between(0.82,1.56);
-          this.timer=this.feint ? between(0.24,0.46) : this.aimTime+0.55;
+          this.timer=this.feint ? between(0.46,0.73) : this.aimTime+0.55;
           this.seenFor=this.checkIn=0;
           this.sight=undefined;
         }
@@ -236,8 +265,7 @@ export class Hunter {
       case "withdraw":
         this.retreatDelay-=dt;
         if (this.retreatDelay>0) break;
-        move.stance=hideStance;
-        if (this.walk(bot,move,dt,7.8) && move.bend===hideStance) {
+        if (this.moveThroughCover(bot,move,dt)) {
           this.phase="hide";
           this.timer=this.post ? between(1.4,4.5) : this.hard ? between(0.32,0.75) : between(0.55,1.25);
           this.changeCover=true;
@@ -251,6 +279,8 @@ export class Hunter {
           this.timer=Math.random()<0.25 ? between(1.7,2.6) : between(0.62,1.35);
         }
     }
+    // Keep the head tucked in proportion to the current crouch, even on an interrupted peek.
+    this.hiding = Math.min(1,move.bend/(this.spot.prone ? 2 : 1));
     const focus=this.lastSeen;
     bot.yaw=Math.atan2(bot.x-(focus?.x??0),bot.z-(focus?.z??this.distance));
   }

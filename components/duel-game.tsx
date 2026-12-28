@@ -30,7 +30,7 @@ type Pose = { x: number; z: number; yaw: number };
 const zoneNames: Record<Zone,string> = {head:"Kafa",body:"Gövde",arm:"Kol",leg:"Bacak"};
 type Bullet = { path:number[][]; elapsed:number; hit?:boolean; pos: THREE.Vector3; vel: THREE.Vector3; owner: number; weapon: WeaponId; tracer: Tracer; ttl: number; authoritative: boolean; passed: boolean };
 const OPENING_SECONDS = 3;
-type Hud = { remaining: number; hp: [number, number]; scores: [number, number]; round: number; seconds: number; wind: number; distance: number; aimed: boolean; zoom: number; notice: string; overlay: string; running: boolean; finished: boolean };
+type Hud = { remaining: number; hp: [number, number]; scores: [number, number]; round: number; wind: number; distance: number; aimed: boolean; zoom: number; notice: string; overlay: string; running: boolean; finished: boolean };
 
 function startDistance(map: MapId) {
   return map === "mountain" ? 350 : map === "industrial" ? YARD_DISTANCE : 250;
@@ -55,7 +55,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
   const mountRef = useRef<HTMLDivElement>(null);
   const rematchRef = useRef<() => void>(() => {});
   const [hud, setHud] = useState<Hud>({
-    remaining: swarm ? 10 : 1, hp: [maxHealth, 100], scores: initial.scores, round: initial.round, seconds: 180,
+    remaining: swarm ? 10 : 1, hp: [maxHealth, 100], scores: initial.scores, round: initial.round,
     wind: initial.wind, distance: 0, aimed: false, zoom: 1, notice: "", overlay: "Düello başlıyor", running: true, finished: false,
   });
   const [locked, setLocked] = useState(false);
@@ -85,7 +85,6 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       hp: [maxHealth, 100] as [number, number],
       scores: [...initial.scores] as [number, number],
       round: initial.round,
-      seconds: 180,
       wind: initial.wind,
       running: true,
       finished: false,
@@ -93,7 +92,6 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       readyAt: 0,
       fireUnlockAt: 0,
       countdown: 0,
-      timeAccum: 0,
       poseAccum: 0,
       aim: false,
       noticeTimer: 0 as ReturnType<typeof setTimeout> | number,
@@ -240,7 +238,6 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         hp: [...state.hp] as [number, number],
         scores: [...state.scores] as [number, number],
         round: state.round,
-        seconds: state.seconds,
         wind: state.wind,
         distance: extra.distance ?? lastDistance,
         aimed: state.aim, zoom: state.aim ? scope.power : 1,
@@ -316,11 +313,9 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       state.hp = [maxHealth, 100];
       state.scores = [...scores] as [number, number];
       state.round = round;
-      state.seconds = 180;
       state.wind = wind;
       state.running = true;
       state.finished = false;
-      state.timeAccum = 0;
       clearBullets();
       const opening=practice?{x:0,z:0,yaw:0}:spawn(map,seed,round,distance);
       poses[0]=opening;
@@ -594,9 +589,6 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         const point = new THREE.Vector3(...(message.point as [number, number, number]));
         fx.burst(point,String(message.effect??"soil"));
         audio.impact(message.surface === "metal" ? "metal" : "ground",point.distanceTo(camera.position),panAt(point));
-      } else if (message.type === "time" && !isHost) {
-        state.seconds = Number(message.seconds);
-        setHud((current) => ({ ...current, seconds: state.seconds }));
       } else if (message.type === "round_end" && !isHost) {
         state.running = false;
         closeScope();
@@ -822,16 +814,6 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
           setBreathing(offset);
         }
       }
-      if (isHost && state.running && !settling() && !practice) {
-        state.timeAccum += dt;
-        if (state.timeAccum >= 1) {
-          state.timeAccum -= 1;
-          state.seconds--;
-          setHud((current) => ({ ...current, seconds: state.seconds }));
-          send({ type: "time", seconds: state.seconds });
-          if (state.seconds <= 0) endRound(swarm ? 1 : state.hp[0] === state.hp[1] ? null : state.hp[0] > state.hp[1] ? 0 : 1);
-        }
-      }
       snow?.update(state.wind, dt, state.aim);
       renderer.render(scene, camera);
       frame = requestAnimationFrame(render);
@@ -1000,8 +982,6 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
   const windRight = hud.wind * (local === 0 ? 1 : -1);
   const milStep = tickSpacing(hud.zoom);
   const { maxZoom, scopeFov } = WEAPONS[initial.weapons[local]];
-  const mins = Math.floor(Math.max(0, hud.seconds) / 60);
-  const secs = String(Math.max(0, hud.seconds) % 60).padStart(2, "0");
 
   return (
     <main className="game-shell">
@@ -1010,7 +990,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
       <div className="game-topbar">
         <div className="game-brand">◎ UZAK ATIŞ <span>{practice?"Poligon":MAPS[initial.map].name} {weather} · M {sound ? "Ses açık" : "Ses kapalı"}</span></div>
         {practice?<div className="game-score">{practice.metres} m · {practice.moving?"Hareketli":"Sabit"}</div>:<div className="game-score">{initial.names[0]} <strong>{hud.scores[0]} : {hud.scores[1]}</strong> {initial.names[1]}</div>}
-        <div className="game-timer">{practice?"Poligon":<>{mins}:{secs} <span>· {hud.round}. TUR</span></>}</div>
+        <div className="game-round">{practice ? "Poligon" : `${hud.round}. TUR`}</div>
       </div>
       {practice ? <div className="range-result">{result||"Merkezi hedefle"}{fireLabel&&<small>{fireLabel}</small>}</div> : <div className="health-panels">
         <div className="health-panel"><span>CAN</span><strong>{hud.hp[local]}</strong><div className="health-track"><i style={{ width: `${100 * hud.hp[local] / maxHealth}%` }} /></div><div className="stance">{stanceLabel}</div>
@@ -1055,7 +1035,7 @@ export function DuelGame({ initial, role, send, register, onLeave, solo, sound, 
         {initial.map === "canyon" && <span>Kayaların eğimli yüzünden yürüyerek zirveye çık.</span>}
         {practice && <span>Sağ tıkla dürbünü aç. Sol tıkla ateş et. Ayarları değiştirmek için Esc ile menüye dön.</span>}
         {!practice && initial.map === "industrial" && <span>Sarı kenarlı merdivenlerden yürüyerek çatıya çık.</span>}
-        <span>{practice ? "Merkezden sapma santimetreyle gösterilir." : swarm ? "3 dakikada 10 Avcı’yı yen · Sağ tıkla dürbünü aç · Esc ile duraklat" : solo ? "Sağ tıkla dürbünü aç · Karşıda Avcı’yı bul · Esc ile duraklat" : "Fare hareketiyle bak · ESC ile fareyi serbest bırak"}</span><button onClick={onLeave}>{solo ? "Ana menü" : "Odadan çık"}</button></div></div>}
+        <span>{practice ? "Merkezden sapma santimetreyle gösterilir." : swarm ? "10 Avcı’yı yen · Sağ tıkla dürbünü aç · Esc ile duraklat" : solo ? "Sağ tıkla dürbünü aç · Karşıda Avcı’yı bul · Esc ile duraklat" : "Fare hareketiyle bak · ESC ile fareyi serbest bırak"}</span><button onClick={onLeave}>{solo ? "Ana menü" : "Odadan çık"}</button></div></div>}
       </>}
     </main>
   );
