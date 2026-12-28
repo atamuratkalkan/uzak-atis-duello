@@ -358,17 +358,24 @@ export function snowFlurries(scene: THREE.Scene) {
   const material = new THREE.ShaderMaterial({
     uniforms:{drift:{value:new THREE.Vector3()}},
     transparent:true, depthWrite:false,
-    vertexShader: `uniform vec3 drift;
+    vertexShader: `
+      #include <logdepthbuf_pars_vertex>
+      uniform vec3 drift;
       varying float alpha;
       void main(){
         vec3 p=mod(position+drift-cameraPosition+22.,44.)-22.;
         vec4 eye=viewMatrix*vec4(p+cameraPosition,1.);
         gl_Position=projectionMatrix*eye;
+        #include <logdepthbuf_vertex>
+
         gl_PointSize=clamp(24./max(1.,-eye.z),1.,3.);
         alpha=0.66*smoothstep(1.,4.,-eye.z)*(1.-smoothstep(13.,22.,length(p)));
       }`,
-    fragmentShader: `varying float alpha;
+    fragmentShader: `
+      #include <logdepthbuf_pars_fragment>
+      varying float alpha;
       void main(){
+        #include <logdepthbuf_fragment>
         gl_FragColor=vec4(1.,1.,1.,alpha*(1.-smoothstep(0.16,0.5,length(gl_PointCoord-0.5))));
       }`,
   });

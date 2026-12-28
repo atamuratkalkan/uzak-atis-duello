@@ -71,6 +71,5 @@ export function moonlight(scene:THREE.Scene,map:MapId,distance:number){
     fog.color.setHex(mountain?0x6987aa:0x405a81);
     fog.far=Math.max(fog.far,distance*(scoped?4.6:3.15));
     fog.near=Math.max(fog.near,distance*(scoped?1.55:.75));
-    neon.color.setHex(clock%13<.49 && Math.sin(clock*23)<-.4 ? 0x476177 : 0xb9ebff);
   };
 }

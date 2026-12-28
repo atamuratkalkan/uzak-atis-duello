@@ -139,7 +139,8 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     scene.fog = winter ? new THREE.Fog(palette.sky, 600, 1390) : map === "canyon" ? new THREE.Fog(0xffd6af,110,960) : new THREE.Fog(palette.sky, 850, 1550);
     const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.05, 1700);
     camera.rotation.order = "YXZ";
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    // Keep centimetre-scale facade and terrain details separate even at 700 m.
+    const renderer = new THREE.WebGLRenderer({ logarithmicDepthBuffer: true, antialias: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.shadowMap.enabled = false;
     renderer.domElement.className = "world-canvas";

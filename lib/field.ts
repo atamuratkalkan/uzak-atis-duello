@@ -160,8 +160,17 @@ export function effects(scene:THREE.Scene,map:MapId){
 export function lens(scene:THREE.Scene){
   const mesh=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
-    vertexShader:`varying vec2 p;void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying vec2 p;void main(){float d=length(p);float a=exp(-d*5.)+exp(-d*d*95.)+0.5*exp(-38.*min(abs(p.x),abs(p.y)))*max(0.,1.-d);gl_FragColor=vec4(1.,.93,.64,a);}`
+    vertexShader: `
+      #include <logdepthbuf_pars_vertex>
+      varying vec2 p;void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader: `
+      #include <logdepthbuf_pars_fragment>
+      varying vec2 p;
+      void main(){
+        #include <logdepthbuf_fragment>
+        float d=length(p);float a=exp(-d*5.)+exp(-d*d*95.)+0.5*exp(-38.*min(abs(p.x),abs(p.y)))*max(0.,1.-d);gl_FragColor=vec4(1.,.93,.64,a);}`
   }));
   scene.add(mesh);
   mesh.visible=false;
