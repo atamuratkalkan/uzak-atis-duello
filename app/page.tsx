@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DuelGame } from "../components/duel-game";
-import { Crosshair, UserRound, UsersRound, Volume2, VolumeX, Play } from "lucide-react";
+import { Sun, Moon, Crosshair, UserRound, UsersRound, Volume2, VolumeX, Play } from "lucide-react";
 import { RifleCards } from "../components/rifle-cards";
 import { MarksmanPreview } from "../components/marksman-preview";
 import { RangeSky } from "../components/range-sky";
@@ -18,7 +18,7 @@ const levels = [
   { id: "swarm", label: "1’e 10", hint: "Senin 200, her Avcı’nın 100 canı var. 10 Avcı’yı yen." },
 ] as const;
 type Difficulty = typeof levels[number]["id"];
-export type Match = { seed?: number; practice?: import("../lib/field").Practice; difficulty?: Difficulty; map: MapId; wind: number; round: number; scores: [number, number]; mode?:Mode; players?:string[]; weapons: WeaponId[]; names: [string, string] };
+export type Match = { night?:boolean; seed?: number; practice?: import("../lib/field").Practice; difficulty?: Difficulty; map: MapId; wind: number; round: number; scores: [number, number]; mode?:Mode; players?:string[]; weapons: WeaponId[]; names: [string, string] };
 type RoomApiResult = Room & { error?: string; joined?: boolean; offer?: string; answer?: string };
 
 async function roomApi(payload: Record<string, unknown>) {
@@ -85,13 +85,14 @@ export default function Home() {
   const gameHandlerRef = useRef<((message: GameMessage) => void) | null>(null);
   const nameRef = useRef(name);
   const weaponRef = useRef(weapon);
-  const mapRef = useRef(map);
+  const [night,setNight]=useState(false);
+  const mapRef = useRef({map,night});
   const roomRequest = useRef(0);
   useEffect(() => {
     nameRef.current = name;
     weaponRef.current = weapon;
-    mapRef.current = map;
-  }, [name,weapon,map]);
+    mapRef.current = {map,night};
+  }, [name,weapon,map,night]);
 
   useEffect(() => {
     // Read client-only route and storage after hydration, before the first interaction.
@@ -148,7 +149,7 @@ export default function Home() {
 
           setStatus("");
           channel.send(JSON.stringify({ type: "hello", name: nameRef.current, weapon: weaponRef.current }));
-          if (room.role === "host") channel.send(JSON.stringify({ type: "map", map: mapRef.current }));
+          if (room.role === "host") channel.send(JSON.stringify({ type: "map", ...mapRef.current }));
         };
         channel.onclose = () => {
           if (!closed) {
@@ -175,6 +176,7 @@ export default function Home() {
             setPlayers({});setMatch(null);setStatus("Bağlantı koptu. Yeni oda açın.");
           } else if(message.type==="map"&&typeof message.map==="string"&&Object.hasOwn(MAPS,message.map)){
             setMap(message.map as MapId);
+            setNight(message.night===true);
           } else if(message.type==="start"){
             setMatch(message.match as Match);
           } else gameHandlerRef.current?.(message);
@@ -244,7 +246,7 @@ export default function Home() {
   },[players,name,weapon,room,send]);
 
   useEffect(() => { send({ type: "loadout", name, weapon }); }, [name, weapon, send]);
-  useEffect(() => { if (room?.role === "host") send({ type: "map", map }); }, [map, room?.role, send]);
+  useEffect(() => { if (room?.role === "host") send({ type: "map", map, night }); }, [map,night, room?.role, send]);
 
   async function createRoom() {
     const request = ++roomRequest.current;
@@ -301,7 +303,7 @@ export default function Home() {
   function startMatch() {
     if (!room || room.role !== "host" || !connected) return;
     const next: Match = {
-      seed: Math.floor(Math.random()*8), map, wind: randomWind(map), round: 1, scores: [0, 0],
+      seed: Math.floor(Math.random()*8), map, night, wind: randomWind(map), round: 1, scores: [0, 0],
       mode:format,players:[name,...Array.from({length:count-1},(_,i)=>players[i+1].name)],
       weapons:[weapon,...Array.from({length:count-1},(_,i)=>players[i+1].weapon)],
       names:format==="teams"?["A Takımı","B Takımı"]:format==="coop"?["İkili","Avcılar"]:[name,players[1].name],
@@ -341,12 +343,13 @@ export default function Home() {
             <label>Mesafe<select value={metres} onChange={e=>setMetres(+e.target.value)}>{Array.from({length:10},(_,i)=><option key={i} value={(i+1)*100}>{(i+1)*100} m</option>)}</select></label>
             <label>Hedef<select value={Number(moving)} onChange={e=>setMoving(!!+e.target.value)}><option value={0}>Sabit</option><option value={1}>Hareketli</option></select></label>
             <label>Rüzgâr · {wind===0?"Sakin":(wind>0?"→ ":"← ")+Math.abs(wind)+" m/sn"}<input type="range" min="-16" max="16" value={wind} onChange={e=>setWind(+e.target.value)}/></label>
-          </div> : <div className="setup-grid">
+          </div> : <div className="setup-grid light-grid">
             <label>İsmin<input value={name} maxLength={24} onChange={(event) => setName(event.target.value)} /></label>
             <label>Harita<select value={map} disabled={room?.role === "guest"} onChange={(event) => setMap(event.target.value as MapId)}>{Object.entries(MAPS).map(([id, item]) => <option key={id} value={id}>{item.name} · {item.description.split(" · ")[0]}</option>)}</select></label>
+            <div className="day-choice" role="group" aria-label="Günün saati"><span>Vakit</span><div>{[false,true].map(value=><button key={String(value)} disabled={room?.role==="guest"} aria-pressed={night===value} onClick={()=>setNight(value)}>{value?<Moon size={15}/>:<Sun size={15}/>}{value?"Gece":"Gündüz"}</button>)}</div></div>
           </div>}
         </div>
-        <MarksmanPreview map={range?"industrial":map} weapon={weapon} metres={range?metres:undefined}/>
+        <MarksmanPreview night={!range&&night} map={range?"industrial":map} weapon={weapon} metres={range?metres:undefined}/>
         <div className="lobby-gear">
           {!solo&&!room&&<div className="difficulty" role="group" aria-label="Oda modu"><span>Oda modu</span>
             {(Object.keys(labels) as Mode[]).map(m=><button key={m} aria-pressed={mode===m} onClick={()=>setMode(m)}>{labels[m]}</button>)}
@@ -369,7 +372,7 @@ export default function Home() {
             </div>
             <p className="mode-hint" aria-live="polite">{levels.find(level => level.id === difficulty)?.hint} 3 tur kazanan maçı alır.</p>
             <button className="primary-button solo-start" onClick={() => setMatch({
-              seed: Math.floor(Math.random()*8), map, difficulty, wind: randomWind(map), round: 1, scores: [0,0], weapons: [weapon,"balanced"], names: [name.trim() || "Oyuncu", difficulty === "swarm" ? "Avcılar" : difficulty === "hard" ? "Zor Avcı" : "Avcı"],
+              seed: Math.floor(Math.random()*8), map, night, difficulty, wind: randomWind(map), round: 1, scores: [0,0], weapons: [weapon,"balanced"], names: [name.trim() || "Oyuncu", difficulty === "swarm" ? "Avcılar" : difficulty === "hard" ? "Zor Avcı" : "Avcı"],
             })}><Play size={17} fill="currentColor"/> Tek kişilik oyna</button>
           </> : !room ? (
             <div className="join-box">

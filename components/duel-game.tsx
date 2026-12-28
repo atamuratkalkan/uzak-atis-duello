@@ -9,6 +9,7 @@ import { Hunter, squadPosts } from "../lib/hunter";
 import { Breath } from "../lib/breath";
 import { Tracer, tracerTexture } from "../lib/tracer";
 import { DuelSound, type Surface } from "../lib/duel-sound";
+import { moonlight } from "../lib/night";
 import { makeMarksman } from "../lib/marksman";
 import { Movement, eyeHeight, SPEED, STANCES } from "../lib/posture";
 import { buildMountain, plantForest, snowFlurries } from "../lib/mountain";
@@ -83,6 +84,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     const sum=(team:number)=>state.hp.reduce((total,hp,i)=>total+(side(i)===team?hp:0),0);
     const isHost = role === "host";
     const map = initial.map;
+    const night=!!initial.night&&!practice;
     const audio = new DuelSound();
     soundRef.current = audio;
     audio.enable(settings.current.sound);
@@ -142,9 +144,10 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     renderer.shadowMap.enabled = false;
     renderer.domElement.className = "world-canvas";
     mount.appendChild(renderer.domElement);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x41505b, 2.2));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-    sun.position.set(-170, 260, 120);
+    const ambient=night?new THREE.HemisphereLight(0xb0ceff,0x657caa,1.43):new THREE.HemisphereLight(0xffffff,0x41505b,2.2);
+    scene.add(ambient);
+    const sun = new THREE.DirectionalLight(night?0xa6caff:0xffffff,night?1.52:2.2);
+    sun.position.set(-170,night?95:260,night?-25:120);
     scene.add(sun);
 
     const box = (x: number, y: number, z: number, w: number, h: number, d: number, color: number, solid = false) => {
@@ -165,8 +168,8 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     const valley = box(0, winter ? -60 : -38, 0, winter ? 2400 : 1200, 6, winter ? 2400 : 800, palette.floor);
     if(!practice)coverMeshes.push(valley);
     else valley.visible=false;
-    const terrainAt = winter ? buildMountain(scene,coverMeshes,distance)
-      : map === "canyon" ? buildCanyon(scene,coverMeshes,distance) : null;
+    const terrainAt = winter ? buildMountain(scene,coverMeshes,distance,night)
+      : map === "canyon" ? buildCanyon(scene,coverMeshes,distance,night) : null;
     const forest = winter && terrainAt ? plantForest(scene,coverMeshes,distance,terrainAt) : null;
     const snow = winter ? snowFlurries(scene) : null;
     if (!practice && map === "industrial") {
@@ -176,6 +179,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
       }
     }
 
+    const nightScene=night?moonlight(scene,map,distance):null;
     const posts = swarm ? squadPosts[map] : [undefined];
     const avatars=guns.map((w,i)=>makeMarksman(map,w,i===local));
     avatars.forEach(({ group, parts }, index) => {
@@ -217,7 +221,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     const hunters = (solo || coop) && isHost && !practice ? posts.map((post,i) => ({
       actor: i+humans,
       brain: new Hunter(map, distance, WEAPONS[guns[humans]].interval,
-        terrainAt ?? ((x,z) => floorAt(coverBoxes,x,z)), clearSight, initial.difficulty === "hard", post),
+        terrainAt ?? ((x,z) => floorAt(coverBoxes,x,z)), clearSight, initial.difficulty === "hard", post, night),
     })) : [];
     let squadCooldown = 0;
 
@@ -728,6 +732,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     const observePlayer = (eye: THREE.Vector3,preferred:number) => {
       // Visibility drops in bad weather for the hunter too. A prolonged glint
       // gives away the position only if there is an unobstructed line of sight.
+      if(night && scopedFor<.65 && Math.sin(climate.clock*1.7+eye.x*.72)>.81)return;
       if(climate.intensity>.68 && scopedFor<=.65 && Math.sin(climate.clock*2.4+eye.x)>.15)return;
       for(let offset=0;offset<humans;offset++){
         const id=(preferred+offset)%humans;
@@ -855,7 +860,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
         actor.lens.getWorldPosition(g.position);
         g.position.addScaledVector(camera.position.clone().sub(g.position).normalize(),.32);
         g.quaternion.copy(camera.quaternion);
-        g.scale.setScalar((.7+Math.min(32,power)*.055)*(1+.16*Math.cos(elapsed*9)));
+        g.scale.setScalar((night?.55:1)*(.7+Math.min(32,power)*.055)*(1+.16*Math.cos(elapsed*9)));
       }
       camera.zoom = state.aim ? scope.power : 1;
       camera.updateProjectionMatrix();
@@ -866,7 +871,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
         flashTime = Math.max(0,flashTime-dt);
         flash.visible = flashTime>0;
         flash.material.opacity = Math.sqrt(flashTime/0.18);
-        flash.scale.setScalar((state.aim ? 0.65 : 3.4)*(0.4+flashTime*4));
+        flash.scale.setScalar((night?1.48:1)*(state.aim ? 0.65 : 3.4)*(0.4+flashTime*4));
       }
       state.poseAccum += dt;
       if (state.poseAccum >= 0.05) {
@@ -894,6 +899,15 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
         if (offset) {
           updateDistance();
           setBreathing(offset);
+        }
+      }
+      if(nightScene){
+        nightScene(climate.clock,state.aim);
+        ambient.intensity=state.aim?1.94:1.43;
+        for(const actor of avatars){
+          const material=actor.parts[0].material as THREE.MeshLambertMaterial;
+          material.color.setScalar(state.aim?(winter?1.35:1.65):1);
+          material.emissive.setHex(state.aim?(winter?0x33465a:map==="industrial"?0x485772:0x2c3849):0x0e1420);
         }
       }
       snow?.update(state.wind, dt, state.aim);
@@ -1077,7 +1091,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
       <div className="game-canvas" ref={mountRef} />
       {film ? <div className="film"><div>{hud.hp.every(hp=>hp<=0) ? "Çifte ölüm · Berabere" : "Son atış"} · {Math.round(film.distance)} m · {film.time.toFixed(2)} sn · {zoneNames[film.zone]}</div><button onClick={()=>skip.current()}>Geç · Space</button></div> : <>
       <div className="game-topbar">
-        <div className="game-brand">◎ UZAK ATIŞ <span>{practice?"Poligon":MAPS[initial.map].name} {weather} · M {sound ? "Ses açık" : "Ses kapalı"}</span></div>
+        <div className="game-brand">◎ UZAK ATIŞ <span>{practice?"Poligon":MAPS[initial.map].name} {initial.night?"· Gece":""} {weather} · M {sound ? "Ses açık" : "Ses kapalı"}</span></div>
         {practice?<div className="game-score">{practice.metres} m · {practice.moving?"Hareketli":"Sabit"}</div>:<div className="game-score">{initial.names[0]} <strong>{hud.scores[0]} : {hud.scores[1]}</strong> {initial.names[1]}</div>}
         <div className="game-round">{practice ? "Poligon" : `${hud.round}. TUR`}</div>
       </div>

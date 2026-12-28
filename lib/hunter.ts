@@ -101,7 +101,7 @@ export class Hunter {
   constructor(map:MapId, private distance:number, private shotInterval:number,
     private floor:(x:number,z:number)=>number,
     private clear:(from:THREE.Vector3,to:THREE.Vector3)=>boolean,
-    private hard = false, private post?: Cover) {
+    private hard = false, private post?: Cover, private night=false) {
     this.spots = positions[map];
     this.spot = pick(this.spots);
   }
@@ -235,6 +235,7 @@ export class Hunter {
         if (this.moveThroughCover(bot,move,dt)) {
           this.phase="aim";
           this.aimTime=this.hard ? between(0.47,0.9) : between(0.82,1.56);
+          if(this.night)this.aimTime+=.36;
           this.timer=this.feint ? between(0.46,0.73) : this.aimTime+0.55;
           this.seenFor=this.checkIn=0;
           this.sight=undefined;

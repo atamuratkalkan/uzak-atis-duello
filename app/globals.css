@@ -219,3 +219,15 @@ button:disabled{cursor:not-allowed;opacity:.45}
   .modes{margin-bottom:11px}
   .lobby-card h2{margin-top:12px}
 }
+
+.setup-grid.light-grid{grid-template-columns:1fr 1.65fr auto}
+.day-choice{display:grid;gap:7px;font-size:13px;font-weight:700;color:#b6cbd0}
+.day-choice>div{display:flex;gap:3px;background:#081822;padding:3px;border:1px solid #3d5966;border-radius:9px}
+.lobby-card .day-choice button{flex:1;display:flex;justify-content:center;align-items:center;gap:5px;min-height:32px;padding:4px 8px;font-size:13px;background:none;color:#bccfd7;border:1px solid transparent;border-radius:6px}
+.lobby-card .day-choice button[aria-pressed=true]{background:#423424;color:#ffcf89;border-color:#bd8c4a;opacity:1}
+.lobby-card .day-choice button:last-child[aria-pressed=true]{background:#233c60;color:#e0efff;border-color:#84afe6}
+.loadout[data-night=true] .loadout-art{filter:grayscale(.78) brightness(.67) sepia(.65) hue-rotate(167deg) saturate(2)}
+.loadout[data-night=true]:before{background:#edf6ff;box-shadow:0 0 32px #a6ceeccc,0 0 0 8px #bbdfff16}
+.loadout[data-night=true] canvas{filter:brightness(.94) saturate(.8)}
+.loadout[data-night=true]:after{background:linear-gradient(#05122eaa,transparent 45%,transparent 75%,#061024ed)}
+@media(max-width:700px){.setup-grid.light-grid{grid-template-columns:1fr 1.6fr}.day-choice{grid-column:1/-1;grid-template-columns:auto 1fr;align-items:center}}

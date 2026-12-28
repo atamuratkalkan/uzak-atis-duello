@@ -141,7 +141,7 @@ function createStage(host:HTMLDivElement) {
   };
 }
 
-export function MarksmanPreview({map,weapon,metres}:{map:MapId;weapon:WeaponId;metres?:number}){
+export function MarksmanPreview({map,weapon,metres,night}:{night:boolean;map:MapId;weapon:WeaponId;metres?:number}){
   const host=useRef<HTMLDivElement>(null);
   const stage=useRef<ReturnType<typeof createStage>>(null);
   const start=useRef(0);
@@ -154,7 +154,7 @@ export function MarksmanPreview({map,weapon,metres}:{map:MapId;weapon:WeaponId;m
   },[]);
   useEffect(()=>{stage.current?.equip(map,weapon)},[map,weapon]);
   const name=metres?"Poligon":MAPS[map].name;
-  return <aside className="loadout" data-map={map}>
+  return <aside className="loadout" data-night={night} data-map={map}>
     <Skyline map={map}/>
     <div className="loadout-model" ref={host} tabIndex={0} role="group"
       aria-label={`${name}, ${WEAPONS[weapon].name} tüfek. Sürükleyerek veya sağ ve sol ok tuşlarıyla döndür.`}

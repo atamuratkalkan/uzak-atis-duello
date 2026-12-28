@@ -123,8 +123,8 @@ function canyonSky(scene:THREE.Scene) {
   scene.add(sky);
 }
 
-export function buildCanyon(scene:THREE.Scene,cover:THREE.Object3D[],distance:number) {
-  canyonSky(scene);
+export function buildCanyon(scene:THREE.Scene,cover:THREE.Object3D[],distance:number,night=false) {
+  if(!night)canyonSky(scene);
   const walkable:THREE.Mesh[]=[];
   const place=(faces:Faces,sign:number,walk=false,solid=true)=>{
     const mesh=faces.mesh();
@@ -150,7 +150,8 @@ export function buildCanyon(scene:THREE.Scene,cover:THREE.Object3D[],distance:nu
     const wash=exp(-path*path/(11+4*sin(z*0.23)));
     let light=0.94+0.045*sin(x*0.27+z*0.13)+0.06*noise(i+j*137);
     for(const [cx,cz,rx,rz,h] of outcrops){
-      const dx=(x-cx-h*0.24)/(rx+1),dz=(z-cz-h*0.35)/(rz+1);
+      const offset=night?Math.min(3*h,Math.max(0,cx-x)):0;
+      const dx=(x-cx+offset-h*.24)/(rx+1),dz=(z-cz-h*.35)/(rz+1);
       light*=1-0.55*max(0,1-(dx*dx+dz*dz)*0.45);
     }
     return new THREE.Color(0xcd905c).lerp(new THREE.Color(0xe8b67e),wash).multiplyScalar(light);

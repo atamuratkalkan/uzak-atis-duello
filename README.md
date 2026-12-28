@@ -14,6 +14,8 @@ Her tur Ağır 10, Dengeli 15, Seri 30 mermiyle başlar. Can panelindeki oku izl
 
 ## Oynanış
 
+Haritanın yanında **Gündüz** veya **Gece** seç. Arkadaşla oynarken vakti oda sahibi seçer. Gece dürbün görüntüsü biraz aydınlanır, namlu parlaması belirginleşir ve lens yansıması küçülür. Avcıların hedefi fark etmesi daha uzun sürer. Poligon gündüz kalır.
+
 Haritayı seçtiğinde menüdeki karakterin kıyafeti değişir. Tüfek kartına tıklayarak silahı karakterin elinde görebilir, karakteri sürükleyerek döndürebilirsin.
 
 - **Poligon** menüsünde 100–1.000 m, sabit ya da hareketli hedef ve −16 ile +16 m/sn arası rüzgâr seç. Sonuçta merkezden uzaklığı ve yatay/dikey sapmayı santimetre olarak gör. Esc ile menüye dön.

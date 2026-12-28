@@ -137,8 +137,8 @@ function skyline(scene: THREE.Scene, distance: number) {
   scene.add(ridges.mesh());
 }
 
-export function buildMountain(scene: THREE.Scene, cover: THREE.Object3D[], distance: number) {
-  sky(scene);
+export function buildMountain(scene: THREE.Scene, cover: THREE.Object3D[], distance: number, night=false) {
+  if(!night)sky(scene);
   skyline(scene,distance);
   const grid: Point[][] = Array.from({length:145},(_,i) => Array.from({length:109},(_,j) => {
     const x=i*2-144, z=j*2-108;
