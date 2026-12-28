@@ -6,6 +6,12 @@ Masaüstü tarayıcıda tek başına veya arkadaşınla oynayabileceğin birinci
 
 Bu depo oyunun kaynak kodunu içerir. Canlı oyun, oda oluşturma API'si ve Cloudflare D1 veritabanı kullandığı için ChatGPT Sites üzerinde çalışır; GitHub Pages bu sunucu bileşenlerini tek başına çalıştırmaz.
 
+## Takım oyunları ve mühimmat
+
+**Arkadaşla oyna** bölümünde oda sahibi 1’e 1, 2’ye 2 veya 2’ye 10 Avcı seçer. Dört haneli kodu paylaş. 2’ye 2’de oda sahibi ile ilk katılan A, diğerleri B takımındadır. Herkes tüfeğini kendisi seçer. Oda sahibi haritayı seçer ve herkes bağlanınca maçı başlatır. Takım arkadaşına ateş etmek hasar vermez. Bir takımın son üyesi düştüğünde havadaki karşı atışlar sonuçlanır. İkili Avcı modunda kişi başına 100 can, tek başına 1’e 10’da 200 can vardır.
+
+Her tur Ağır 10, Dengeli 15, Seri 30 mermiyle başlar. Can panelindeki oku izleyip sarı şeritli sandığın 2,5 metre yakınına gel ve **F** ile mühimmatını tamamla. Tekrar ikmal için kişi başına 20 saniye beklenir. Poligonda ve yapay zekâda mühimmat sınırsızdır.
+
 ## Oynanış
 
 Haritayı seçtiğinde menüdeki karakterin kıyafeti değişir. Tüfek kartına tıklayarak silahı karakterin elinde görebilir, karakteri sürükleyerek döndürebilirsin.
@@ -49,6 +55,6 @@ Dürbündeyken Space’e basılı tutarak nişanını en fazla 5 saniye sabitle.
 
 ## Teknik yapı
 
-Vinext/React ve Three.js istemcisi Cloudflare Sites üzerinde çalışır. D1 yalnızca özel oda ve WebRTC bağlantı kurma bilgilerini saklar. Oyun verisi iki oyuncu arasında WebRTC veri kanalıyla aktarılır. Oda sahibinin tarayıcısı mermi ve isabet hesabını yönetir.
+Vinext/React ve Three.js istemcisi Cloudflare Sites üzerinde çalışır. D1 yalnızca özel oda ve WebRTC bağlantı kurma bilgilerini saklar. Her misafir, oda sahibine ayrı bir WebRTC veri kanalıyla bağlanır. Oda sahibi hareketleri ve atışları diğer katılımcılara iletir. Oda sahibinin tarayıcısı mermi ve isabet hesabını yönetir.
 
 WebRTC bağlantısı STUN kullanır. Bazı kısıtlayıcı ağlarda TURN sunucusu olmadan doğrudan bağlantı kurulamayabilir. Bağlantı koptuğunda yeni oda oluşturulabilir.

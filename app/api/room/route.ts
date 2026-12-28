@@ -35,6 +35,8 @@ export async function POST(request: Request) {
 
   try {
     if (action === "create") {
+      const mode=payload.mode==="teams"?"teams":payload.mode==="coop"?"coop":"duel";
+      const slots=JSON.stringify({mode,seats:Array(mode==="teams"?3:1).fill(null)});
       await env.DB.prepare("DELETE FROM rooms WHERE created_at < ?")
         .bind(now - 1000 * 60 * 60 * 4)
         .run();
@@ -42,12 +44,12 @@ export async function POST(request: Request) {
         const newCode = randomCode();
         const hostToken = crypto.randomUUID();
         const result = await env.DB.prepare(
-          "INSERT OR IGNORE INTO rooms (code, host_token, created_at) VALUES (?, ?, ?)",
+          "INSERT OR IGNORE INTO rooms (code, host_token, created_at, guest_token) VALUES (?, ?, ?, ?)",
         )
-          .bind(newCode, hostToken, now)
+          .bind(newCode, hostToken, now, slots)
           .run();
         if (result.meta.changes === 1) {
-          return Response.json({ code: newCode, token: hostToken, role: "host" });
+          return Response.json({ code: newCode, token: hostToken, role: "host", mode, seat:0 });
         }
       }
       return response("Oda oluşturulamadı. Tekrar dene.", 503);
@@ -60,6 +62,44 @@ export async function POST(request: Request) {
       .first<Room>();
     if (!room || room.created_at < now - 1000 * 60 * 60 * 4) {
       return response("Oda bulunamadı veya süresi doldu.", 404);
+    }
+
+    // Use the existing nullable TEXT field as a versioned seat ledger. Each
+    // write compares the prior snapshot so concurrent guests cannot collide.
+    if(room.guest_token?.startsWith("{")){
+      type Seat={token:string;offer?:string;answer?:string};
+      let snapshot=room.guest_token;
+      for(let attempt=0;attempt<8;attempt++){
+        const {mode,seats}=JSON.parse(snapshot) as {mode:string;seats:(Seat|null)[]};
+        const host=token===room.host_token;
+        const index=seats.findIndex(s=>s?.token===token);
+        let result:Record<string,unknown>={ok:true};
+        if(action==="join"){
+          if(index>=0)return Response.json({code,token,role:"guest",mode,seat:index+1});
+          const free=seats.indexOf(null);
+          if(free<0)return response("Oda dolu.",409);
+          const id=crypto.randomUUID();
+          seats[free]={token:id};
+          result={code,token:id,role:"guest",mode,seat:free+1};
+        }else{
+          const slot=host?Number(payload.seat??1)-1:index;
+          if(!Number.isInteger(slot)||slot<0||slot>=seats.length)return response("Geçersiz koltuk.",403);
+          const entry=seats[slot];
+          if(action==="poll")return Response.json({joined:!!entry,offer:entry?.offer,answer:entry?.answer});
+          const sdp=String(payload.sdp??"");
+          if(!entry||sdp.length<20||sdp.length>24000)return response("Geçersiz bağlantı.",400);
+          if(action==="offer"&&host){entry.offer=sdp;delete entry.answer}
+          else if(action==="answer"&&!host)entry.answer=sdp;
+          else return response("İzin yok.",403);
+        }
+        const update=await env.DB.prepare("UPDATE rooms SET guest_token = ? WHERE code = ? AND guest_token = ?")
+          .bind(JSON.stringify({mode,seats}),code,snapshot).run();
+        if(update.meta.changes===1)return Response.json(result);
+        const fresh=await env.DB.prepare("SELECT guest_token FROM rooms WHERE code = ?").bind(code).first<Room>();
+        if(!fresh?.guest_token)break;
+        snapshot=fresh.guest_token;
+      }
+      return response("Oda değişti, tekrar dene.",409);
     }
 
     if (action === "join") {

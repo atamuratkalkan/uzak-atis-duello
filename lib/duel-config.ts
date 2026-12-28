@@ -2,6 +2,8 @@ export type WeaponId = "heavy" | "balanced" | "rapid";
 export type MapId = "canyon" | "mountain" | "industrial";
 export type Zone = "head" | "body" | "arm" | "leg";
 
+export const AMMO:Record<WeaponId,number>={heavy:10,balanced:15,rapid:30};
+
 export const WEAPONS: Record<WeaponId, {
   name: string;
   description: string;
