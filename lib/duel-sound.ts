@@ -119,6 +119,17 @@ export class DuelSound {
     }
   }
 
+  glass(distance:number,pan:number){
+    const gain=.56/(1+distance/135), delay=distance/343;
+    this.cue(true,6800,1350,gain,.19,pan,delay);
+    for(let i=0;i<12;i++){
+      const hz=2100+Math.random()*5300;
+      const t=delay+.012+i*i*.0035;
+      this.cue(false,hz,hz*.91,gain*.15/(1+i*.14),.08+Math.random()*.16,pan,t);
+      this.cue(true,hz,1800,gain*.2,.055,pan,t);
+    }
+  }
+
   magazine(ready:boolean) {
     this.cue(true,ready?4400:2600,700,.19,.085,-.12);
     this.cue(true,ready?1800:1100,420,.16,.09,.08,ready?.08:.2);

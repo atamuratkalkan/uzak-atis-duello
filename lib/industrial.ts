@@ -103,9 +103,14 @@ export function buildYard(scene: THREE.Scene, sign: number, box: Box) {
           panel(mid,.51,len,1.02,.23,concrete,0,true);
           panel(mid,.46,len,.55,.25,band);
           panel(mid,1.02,len,.1,.43,0x9ca6a1);
-          panes.push([sign*(front?mid:face),1.81,sign*(YARD_DISTANCE+(front?face:mid)),
-            front?len:.018,1.58,front?.018:len,glass]);
           const count=Math.ceil(len/1.35);
+          for(let k=0;k<count;k++){
+            const u=a+(k+.5)*len/count,width=len/count-.065;
+            for(const [y,height] of [[1.6,1.05],[2.365,.34]]){
+              panes.push([sign*(front?u:face),y,sign*(YARD_DISTANCE+(front?face:u)),
+                front?width:.018,height,front?.018:width,glass]);
+            }
+          }
           for(let k=0;k<=count;k++)panel(a+k*len/count,1.81,.069,1.59,.14,iron);
           panel(mid,2.16,len,.065,.14,iron);
           panel(mid,2.57,len,.08,.17,iron);
@@ -114,9 +119,14 @@ export function buildYard(scene: THREE.Scene, sign: number, box: Box) {
           panel((a+b)/2,1.3,b-a,2.6,.24,wall,0,true);
           panel((a+b)/2,(h-.22)/2,.18,h-.22,.35,iron);
         };
-        pier(left,left+.62);pier(right-.62,right);
+        // Solid wall returns leave room to hide beside a window.
+        const windowBay=(a:number,b:number)=>{
+          if(b-a<3.6){pier(a,b);return}
+          const margin=Math.max(.94,(b-a-2.55)/2);
+          pier(a,a+margin);bay(a+margin,b-margin);pier(b-margin,b);
+        };
         if(front){
-          bay(left+.62,door-1.95);bay(door+1.95,right-.62);
+          windowBay(left,door-1.95);windowBay(door+1.95,right);
           for(const edge of [-1,1]){
             const jamb=door+edge*1.75;
             pier(jamb-.20,jamb+.20);
@@ -126,7 +136,7 @@ export function buildYard(scene: THREE.Scene, sign: number, box: Box) {
           for(let k=0;k<4;k++)panel(door,2.73+k*.096,3.6,.046,.06,0x889697,.30);
           panel(door,2.67,1.35,.065,.38,0xffdf9a,.28);
         }else{
-          bay(left+.62,center-.25);bay(center+.25,right-.62);
+          windowBay(left,center-.25);windowBay(center+.25,right);
           pier(center-.25,center+.25);
         }
       }
@@ -143,10 +153,10 @@ export function buildYard(scene: THREE.Scene, sign: number, box: Box) {
     // Open steel flight with folded risers, diagonal stringers and twin rails.
     const steps=h*5, rear=z+d/2;
     for(let step=0;step<steps;step++) {
-      const top=h-step*.2,tread=rear+.4*(step+.5);
-      solid(stairX,top-.035,tread,2.38,.07,.4,0x55656b);
-      trim(stairX,top-.11,tread+.175,2.36,.18,.045,iron);
-      trim(stairX,top+.006,tread+.166,2.38,.012,.055,step%5===0?gold:0xa4aca7);
+      const top=h-step*.2,tread=rear+.28*(step+.5);
+      solid(stairX,top-.035,tread,2.38,.07,.28,0x55656b);
+      trim(stairX,top-.11,tread+.115,2.36,.18,.045,iron);
+      trim(stairX,top+.006,tread+.106,2.38,.012,.055,step%5===0?gold:0xa4aca7);
       for(const edge of [-1,1]){
         const railX=stairX+edge*1.16;
         if(step%4===0 || step===steps-1)
@@ -157,8 +167,8 @@ export function buildYard(scene: THREE.Scene, sign: number, box: Box) {
     for(const edge of [-1,1]){
       for(const rise of [-.17,.5,1]){
         const size=rise<0?.18:.065;
-        details.push([sign*(stairX+edge*1.16),h/2+.1+rise,sign*(YARD_DISTANCE+rear+h),
-          size,size,h*Math.sqrt(5),rise<0?iron:gold,sign*Math.atan(.5)]);
+        details.push([sign*(stairX+edge*1.16),h/2+.1+rise,sign*(YARD_DISTANCE+rear+.7*h),
+          size,size,h*Math.hypot(1,1.4),rise<0?iron:gold,sign*Math.atan(1/1.4)]);
       }
     }
     // Keep the stair landing and the middle of each roof open.
@@ -188,7 +198,26 @@ export function buildYard(scene: THREE.Scene, sign: number, box: Box) {
       batch.setColorAt(index,tint.setHex(color));
     });
     scene.add(batch);
+    return batch;
   }
   draw(details,new THREE.MeshLambertMaterial());
-  draw(panes,new THREE.MeshLambertMaterial({transparent:true,opacity:.18,depthWrite:false}));
+  const windows=draw(panes,new THREE.MeshLambertMaterial({transparent:true,opacity:.32,depthWrite:false}));
+  const original=windows.instanceMatrix.array.slice();
+  const broken=new Set<number>();
+  const hidden=new THREE.Matrix4().makeTranslation(0,-5000,0);
+  return {
+    windows,
+    shatter(index:number){
+      if(!Number.isInteger(index)||index<0||index>=panes.length||broken.has(index))return false;
+      broken.add(index);
+      windows.setMatrixAt(index,hidden);
+      windows.instanceMatrix.needsUpdate=true;
+      return true;
+    },
+    reset(){
+      broken.clear();
+      windows.instanceMatrix.array.set(original);
+      windows.instanceMatrix.needsUpdate=true;
+    }
+  };
 }

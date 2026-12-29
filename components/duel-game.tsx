@@ -145,6 +145,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     const textures = guns.map((_,i)=>tracerTexture(side(i)===mySide));
     const coverMeshes: THREE.Object3D[] = [];
     const coverBoxes: Block[] = [];
+    const yards:ReturnType<typeof buildYard>[]=[];
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(palette.sky);
     scene.fog = winter ? new THREE.Fog(palette.sky, 600, 1390) : map === "canyon" ? new THREE.Fog(0xffd6af,110,960) : new THREE.Fog(palette.sky, 850, 1550);
@@ -187,7 +188,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     if (!practice && map === "industrial") {
       for (const sign of [1,-1]) {
         coverMeshes.push(box(0,-17.5,sign*distance,250,35,175,palette.ground));
-        buildYard(scene,sign,box);
+        yards.push(buildYard(scene,sign,box));
       }
     }
 
@@ -238,6 +239,12 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     let squadCooldown = 0;
 
     const fx=effects(scene,map);
+    const breakGlass=(yard:number,index:number,point:THREE.Vector3)=>{
+      if(!yards[yard]?.shatter(index))return;
+      fx.burst(point,"glass");
+      audio.glass(point.distanceTo(camera.position),panAt(point));
+      if(isHost&&!solo)send({type:"glass",round:state.round,yard,index,point:point.toArray()});
+    };
     const glints=avatars.map(()=>lens(scene));
     let scopedFor=0;
     const botScope=avatars.map(()=>0);
@@ -362,6 +369,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     };
     const resetRound = (round: number, wind: number, scores: [number, number]) => {
       finishReplay();
+      yards.forEach(yard=>yard.reset());
       if(round===1){stats=[newStats(),newStats()];setTotals([])}
       climate=new Climate(map,wind);elapsed=effort=0;
       botScope.fill(0);setWeather("");
@@ -575,6 +583,15 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
           raycaster.set(previous, direction.normalize());
           raycaster.far = length;
           const hits = raycaster.intersectObjects([...targets[1-side(bullet.owner)], ...coverMeshes], false);
+          // Glass is penetrable. Clip the test at the first solid impact.
+          if(bullet.authoritative && yards.length){
+            raycaster.far=hits[0]?.distance??length;
+            yards.forEach(({windows},yard)=>{
+              for(const hit of raycaster.intersectObject(windows,false)){
+                if(hit.instanceId!==undefined)breakGlass(yard,hit.instanceId,hit.point);
+              }
+            });
+          }
           if (hits.length) {
             bullet.pos.copy(hits[0].point);
             bullet.elapsed-=step*(1-hits[0].distance/length);
@@ -679,6 +696,11 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
       else send({type:"refill",actor:id,round:state.round});
     };
     const onMessage = (message: GameMessage) => {
+      if(!isHost && message.type==="glass" && message.round===state.round &&
+        Array.isArray(message.point) && message.point.length===3 && message.point.every(Number.isFinite)){
+        breakGlass(Number(message.yard),Number(message.index),new THREE.Vector3().fromArray(message.point));
+        return;
+      }
       const id=Number(message.actor);
       if(message.type==="trade_pending"&&!isHost && state.running && message.round===state.round){
         warnTrade(message.pending===true);

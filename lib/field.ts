@@ -160,8 +160,8 @@ export function effects(scene:THREE.Scene,map:MapId){
   const bursts:{mesh:THREE.InstancedMesh;age:number;speed:THREE.Vector3[]}[]=[];
   const matrix=new THREE.Matrix4();
   function burst(p:THREE.Vector3,kind:string){
-    const colors:Record<string,number>={snow:0xf6fcff,rock:0x946244,soil:0x89623f,wood:0xc28b51,metal:0xffbe44};
-    const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial({color:colors[kind]??colors.soil,transparent:true,fog:false}),22);
+    const colors:Record<string,number>={glass:0xb5edff,snow:0xf6fcff,rock:0x946244,soil:0x89623f,wood:0xc28b51,metal:0xffbe44};
+    const mesh=new THREE.InstancedMesh(kind==="glass"?new THREE.TetrahedronGeometry():new THREE.BoxGeometry(),new THREE.MeshBasicMaterial({color:colors[kind]??colors.soil,transparent:true,fog:false}),22);
     mesh.position.copy(p);mesh.frustumCulled=false;
     const speed=Array.from({length:22},()=>new THREE.Vector3(Math.random()-.5,Math.random(),Math.random()-.5).multiplyScalar(kind==="metal"?7:3.6));
     mesh.userData.kind=kind;
@@ -205,7 +205,7 @@ export function effects(scene:THREE.Scene,map:MapId){
       const k=m.userData.kind;
       b.speed.forEach((v,j)=>{
         const r=k==="snow"||k==="soil"?.12+t*.2:k==="metal"?.034:.072;
-        matrix.makeRotationZ(j+t*7).scale(new THREE.Vector3(r,k==="metal"?.32:k==="wood"?.21:r,r));
+        matrix.makeRotationZ(j+t*7).scale(new THREE.Vector3(r,k==="metal"?.32:k==="wood"?.21:k==="glass"?.14:r,k==="glass"?.015:r));
         matrix.setPosition(v.x*t,v.y*t-3*t*t,v.z*t);
         m.setMatrixAt(j,matrix);
       });
