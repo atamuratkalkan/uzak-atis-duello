@@ -1,10 +1,68 @@
 import * as THREE from "three";
-import { MAPS, type MapId, type Zone } from "./duel-config";
+import { MAPS, WEAPONS, type MapId, type WeaponId, type Zone } from "./duel-config";
 
 export type Practice = { metres:number; moving:boolean };
 export type Replay = { path:number[][]; time:number; distance:number; zone:Zone; actor:number };
 export const newStats = () => ({shots:0,hits:0,head:0,damage:0,longest:0,streak:0,best:0});
 export type Stats = ReturnType<typeof newStats>;
+
+// Local coordinates, mirrored with each bank. Both supply routes leave cover.
+export const supplySites:Record<MapId,[x:number,advance:number][]> = {
+  industrial:[[-12,55],[13,55]],
+  canyon:[[-4,50],[4,50]],
+  mountain:[[-9,38],[11,54]],
+};
+
+type Flight = {pos:THREE.Vector3;vel:THREE.Vector3;weapon:WeaponId};
+export function advanceShot(shot:Flight, wind:THREE.Vector3, step:number, relative:THREE.Vector3) {
+  relative.copy(shot.vel).sub(wind);
+  shot.vel.addScaledVector(relative,-WEAPONS[shot.weapon].drag*relative.length()*step);
+  shot.vel.y-=9.81*step;
+  shot.pos.addScaledVector(shot.vel,step);
+}
+
+// Forecast only for the HUD. Stop at solid cover and never mutate the live round.
+export function returnPath(shot:Flight & {ttl:number}, wind:THREE.Vector3, cover:THREE.Object3D[], farZ:number) {
+  const copy={pos:shot.pos.clone(),vel:shot.vel.clone(),weapon:shot.weapon};
+  const path=[copy.pos.clone()], ray=new THREE.Raycaster(), relative=new THREE.Vector3();
+  const sign=Math.sign(copy.vel.z);
+  for(let left=shot.ttl;left>0 && sign*(farZ-copy.pos.z)>0;left-=1/120){
+    const from=path[path.length-1];
+    advanceShot(copy,wind,Math.min(left,1/120),relative);
+    ray.ray.origin.copy(from);
+    ray.ray.direction.subVectors(copy.pos,from);
+    ray.far=ray.ray.direction.length();
+    ray.ray.direction.normalize();
+    const block=ray.intersectObjects(cover,false)[0];
+    path.push(block?.point ?? copy.pos.clone());
+    if(block)break;
+  }
+  return path;
+}
+
+// Check current hitboxes so a sidestep can cancel the warning.
+export function returnTarget(path:THREE.Vector3[],shot:Flight,targets:THREE.Mesh[]){
+  const ray=new THREE.Raycaster();
+  for(let i=1;i<path.length;i++){
+    if((path[i].z-shot.pos.z)*shot.vel.z<=0)continue;
+    const start=(path[i-1].z-shot.pos.z)*shot.vel.z<0 ? shot.pos : path[i-1];
+    ray.ray.origin.copy(start);
+    ray.ray.direction.subVectors(path[i],start);
+    ray.far=ray.ray.direction.length();
+    ray.ray.direction.normalize();
+    const hit=ray.intersectObjects(targets,false)[0];
+    if(hit){
+      const {actor,zone}=hit.object.userData;
+      return {actor:Number(actor),amount:WEAPONS[shot.weapon].damage[zone as Zone]};
+    }
+  }
+}
+
+// Bound the network payload at any frame rate, always preserving the impact.
+export function replayPath(path:number[][],impact:number[]){
+  const stride=Math.max(1,Math.ceil(path.length/300));
+  return [...path.filter((_,i)=>i%stride===0),impact];
+}
 
 const positions:Record<MapId,number[][]>={
   industrial:[[0,0],[3.2,-5.5],[-4,-8.5],[8.2,-10],[-8.6,-12.5],[9.7,-26],[-11.7,-31],[0,-15]],

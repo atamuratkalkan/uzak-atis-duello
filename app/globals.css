@@ -115,6 +115,14 @@ button:disabled{cursor:not-allowed;opacity:.45}
 .scope-center{position:absolute;left:calc(50% - 4px);top:calc(50% - 4px);width:8px;height:8px;border:1px solid #172b29;border-radius:50%}
 .scope-tick{position:absolute;left:calc(50% - 9px);width:18px;height:1px;background:#192c2bbd}
 .scope-tick-horizontal{position:absolute;top:calc(50% - 9px);height:18px;width:1px;background:#192c2bbd}
+.scope-wind{position:absolute;z-index:8;left:50%;bottom:calc(50% + 39vmin + 3px);transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:4px 14px;border:1px solid #73a2a8;border-radius:7px;background:#0a1b22f5;pointer-events:none;white-space:nowrap}
+.scope-wind span{color:#b6d0d4;font-size:11px;letter-spacing:.12em;font-weight:700}
+.scope-wind strong{font-size:clamp(19px,2.6vh,24px);line-height:1.1;color:#a5f3e6;font-variant-numeric:tabular-nums}
+.scope-wind small{font-size:14px;color:#effafa}
+.game-shell[data-scoped=true] .game-topbar{padding-top:7px;align-items:start}
+.game-shell[data-scoped=true] .game-score{max-width:48vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-height:700px),(max-width:700px){.game-shell[data-scoped=true] .game-score{display:none}.game-shell[data-scoped=true] .game-round{grid-column:3}}
+@media(max-width:700px){.scope-wind{bottom:calc(50% + min(47.5vw,37.5vh) + 3px)}.game-shell[data-scoped=true] .game-round{grid-column:2}.game-shell[data-scoped=true] .game-brand span{display:none}}
 .scope-info{position:absolute;bottom:4%;left:50%;transform:translateX(-50%);display:flex;gap:24px;padding:9px 16px;border:1px solid #739094;border-radius:7px;background:#0a1b22e8;white-space:nowrap}
 .scope-info span{font-size:12px;letter-spacing:.1em;color:#acc4c8}
 .scope-info strong{display:block;margin-top:3px;font-size:19px;color:#fff;letter-spacing:0}
@@ -133,8 +141,9 @@ button:disabled{cursor:not-allowed;opacity:.45}
 .game-bottom{position:absolute;z-index:7;bottom:0;left:0;right:0;display:flex;align-items:end;justify-content:space-between;gap:20px;padding:32px 24px 19px;background:linear-gradient(#07111a00,#07111ac4);pointer-events:none;font-size:13px;font-weight:700;letter-spacing:.08em}
 .game-bottom span{display:block;color:#beced2;margin-top:5px;font-size:12px;font-weight:400;letter-spacing:0}
 .game-bottom div:last-child{font-weight:400;color:#dae3e4;letter-spacing:0;text-align:right;line-height:1.5;text-wrap:balance}
-.hit-notice{position:absolute;z-index:8;top:30%;left:50%;transform:translate(-50%,-50%);display:grid;justify-items:center;gap:4px;pointer-events:none}
+.hit-notice{position:absolute;z-index:13;top:34%;left:50%;transform:translate(-50%,-50%);display:grid;justify-items:center;gap:4px;pointer-events:none}
 .hit-notice span{padding:7px 13px;border-radius:7px;background:#07151cf0;color:#fff;font-size:clamp(13px,2vw,16px);font-weight:700;white-space:nowrap}
+.hit-notice :is(.hit-dealt,.hit-taken){font-size:clamp(22px,3.2vh,32px);font-weight:800;line-height:1.1;background:none;padding:2px;text-shadow:0 2px 3px #030b11,0 0 6px #030b11,0 0 13px #030b11;font-variant-numeric:tabular-nums}
 .hit-notice .hit-dealt{color:#69f59c}
 .hit-notice .hit-taken{color:#ff7373}
 .round-overlay.countdown{top:25%;font-size:18px;padding:9px 16px;font-variant-numeric:tabular-nums}

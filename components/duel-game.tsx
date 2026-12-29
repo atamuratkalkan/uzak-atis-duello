@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Match } from "../app/page";
 import { BASE_FOV, ScopeZoom, tickSpacing, baseZoom, zoomLabel } from "../lib/scope";
-import { Climate, effects, lens, newStats, rangeScene, spawn, type Stats, type Replay } from "../lib/field";
+import { advanceShot, replayPath, returnPath, returnTarget, supplySites, Climate, effects, lens, newStats, rangeScene, spawn, type Stats, type Replay } from "../lib/field";
 import { Hunter, squadPosts } from "../lib/hunter";
 import { Breath } from "../lib/breath";
 import { Tracer, tracerTexture } from "../lib/tracer";
@@ -30,7 +30,7 @@ type Props = {
 };
 type Pose = { x: number; z: number; yaw: number };
 const zoneNames: Record<Zone,string> = {head:"Kafa",body:"Gövde",arm:"Kol",leg:"Bacak"};
-type Bullet = { path:number[][]; elapsed:number; hit?:boolean; pos: THREE.Vector3; vel: THREE.Vector3; owner: number; weapon: WeaponId; tracer: Tracer; ttl: number; authoritative: boolean; passed: boolean };
+type Bullet = { forecast?:THREE.Vector3[]; path:number[][]; elapsed:number; hit?:boolean; pos: THREE.Vector3; vel: THREE.Vector3; owner: number; weapon: WeaponId; tracer: Tracer; ttl: number; authoritative: boolean; passed: boolean };
 const OPENING_SECONDS = 3;
 type Hud = { remaining: number; hp: number[]; scores: [number, number]; round: number; wind: number; distance: number; aimed: boolean; zoom: number; notice: string; overlay: string; running: boolean; finished: boolean };
 
@@ -71,6 +71,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     wind: initial.wind, distance: 0, aimed: false, zoom: 1, notice: "", overlay: "Düello başlıyor", running: true, finished: false,
   });
   const [locked, setLocked] = useState(false);
+  const [tradePending,setTradePending]=useState(false);
   const [hits, setHits] = useState({dealt:"", taken:""});
   const [fireLabel, setFireLabel] = useState("");
   const [stanceLabel, setStanceLabel] = useState<string>(STANCES[0]);
@@ -130,6 +131,13 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     // Keep simulation running after a lethal hit until return fire resolves.
     const settling = () => !sum(0) || !sum(1);
     let lastKill: Replay | undefined;
+    let warned=false;
+    const warnTrade=(pending:boolean)=>{
+      if(warned===pending)return;
+      warned=pending;
+      setTradePending(pending);
+      if(isHost && !solo)send({type:"trade_pending",round:state.round,pending});
+    };
     const fading: Tracer[] = [];
     const textures = guns.map((_,i)=>tracerTexture(side(i)===mySide));
     const coverMeshes: THREE.Object3D[] = [];
@@ -230,8 +238,17 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     const glints=avatars.map(()=>lens(scene));
     let scopedFor=0;
     const botScope=avatars.map(()=>0);
-    let replay:Replay|null=null, filmStart=0;
-    const roundMesh=new THREE.Mesh(new THREE.SphereGeometry(.065,12,8),new THREE.MeshBasicMaterial({color:0xffbf53,fog:false}));
+    let replay:Replay|null=null, filmAge=0;
+    // The replay model follows the recorded tangent, with a lit base visible from behind.
+    const profile=[[0,-.14],[.045,-.14],[.055,-.11],[.055,.03],[.047,.09],[.028,.15],[0,.19]];
+    const roundMesh=new THREE.Mesh(
+      new THREE.LatheGeometry(profile.map(([r,h])=>new THREE.Vector2(r,h)),20),
+      new THREE.MeshPhongMaterial({color:0xde893b,specular:0xffdfab,shininess:32,emissive:0x552209,fog:false})
+    );
+    const tracerBase=new THREE.Mesh(new THREE.CircleGeometry(.036,20),new THREE.MeshBasicMaterial({color:0xffdf75,fog:false}));
+    tracerBase.rotation.x=Math.PI/2;
+    tracerBase.position.y=-.141;
+    roundMesh.add(tracerBase);
     scene.add(roundMesh);roundMesh.visible=false;
     const finishReplay=()=>{
       if(!replay)return;
@@ -244,7 +261,8 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     skip.current=finishReplay;
     const play=(clip?:Replay)=>{
       if(!clip || !Array.isArray(clip.path)||clip.path.length<2||clip.path.length>600||!avatars[clip.actor])return;
-      replay=clip;filmStart=performance.now();setFilm(clip);
+      clearBullets();
+      replay=clip;filmAge=0;setFilm(clip);
       avatars[clip.actor].replayFall(0);
       avatars[local].rig.visible=true;
       glints.forEach(g=>g.visible=false);
@@ -278,8 +296,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     };
     const showDamage = (victim: number, zone: Zone, amount: number) => {
       const kind = victim === local ? "taken" : "dealt";
-      const label = kind === "taken" ? "Hasar aldın" : "İsabet";
-      const text = `${label} · ${zoneNames[zone]} · ${amount} hasar`;
+      const text = `${zoneNames[zone]} -${amount}`;
       window.clearTimeout(hitTimers[kind]);
       setHits(current => ({...current, [kind]:text}));
       hitTimers[kind] = window.setTimeout(() => {
@@ -327,6 +344,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
       setStanceLabel(STANCES[0]);
       lastDistance = 2*distance;
       lastKill = undefined;
+      warnTrade(false);
       state.hp=fresh();
       capacity.forEach((n,i)=>{rounds[i]=n});refillAt.fill(0);
       setAmmo(rounds[local]);setGuide("");
@@ -378,9 +396,10 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
       state.countdown = OPENING_SECONDS;
       updateHud({ overlay: `Atışa ${OPENING_SECONDS} sn` });
     };
-    const endRound = (winner: number | null,clip?:Replay) => {
+    const endRound = (winner: number | null,clip:Replay) => {
       if (!isHost || !state.running) return;
       state.running = false;
+      warnTrade(false);
       closeScope();
       if (winner !== null) state.scores[winner]++;
       const finished = Math.max(...state.scores) >= 3;
@@ -397,14 +416,16 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
         setLocked(false);
       }
       if (!finished) {
-        setTimeout(() => {
+        const nextRound=() => {
           if (disposed) return;
+          if (solo && replay) { setTimeout(nextRound,200); return; }
           const [min, max] = MAPS[map].wind;
           const value = Math.round((min + Math.random() * (max - min)) * 10) / 10 * (Math.random() < 0.5 ? -1 : 1);
           seed=(seed+Math.floor(Math.random()*7)+4)%8;
           resetRound(state.round + 1, value, state.scores);
           send({ type: "new_round", seed, round: state.round, wind: value, scores: state.scores });
-        }, clip ? 4100 : 3200);
+        };
+        setTimeout(nextRound,4100);
       }
     };
     rematchRef.current = () => {
@@ -452,10 +473,10 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
         const victim = Number(object.userData.actor);
         if (state.hp[victim] <= 0) return;
         const hunter=hunters[victim-humans];
-        const amount = WEAPONS[bullet.weapon].damage[zone];
+        const amount = Math.min(state.hp[victim],WEAPONS[bullet.weapon].damage[zone]);
         const stat=stats[side(bullet.owner)],range=point.distanceTo(new THREE.Vector3().fromArray(bullet.path[0]));
         bullet.hit=true;
-        stat.hits++;stat.damage+=Math.min(amount,state.hp[victim]);
+        stat.hits++;stat.damage+=amount;
         if(zone==="head")stat.head++;
         stat.longest=Math.max(stat.longest,Math.round(range));
         stat.best=Math.max(stat.best,++stat.streak);
@@ -470,8 +491,10 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
         updateHud();
         if(victim===local||bullet.owner===local)showDamage(victim, zone, amount);
         send({ type: "damage", shooter:bullet.owner, victim, fall:fall?.toArray(), hp: state.hp[victim], amount, zone, point: point.toArray() });
-        if (!sum(side(victim))) {
-          lastKill = {path:[...bullet.path,point.toArray()],time:bullet.elapsed,distance:range,zone,actor:object.userData.actor};
+        // Save the shot that eliminates the entire side, including hunter #10
+        // or a hunter's decisive shot against the solo player.
+        if (fall && !sum(side(victim))) {
+          lastKill = {path:replayPath(bullet.path,point.toArray()),time:bullet.elapsed,distance:range,zone,actor:victim};
         }
       } else {
         const effect=object.userData.effect??(winter?"snow":surface==="metal"?"metal":"soil");
@@ -497,11 +520,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
           const step = Math.min(remaining, 1 / 120);
           remaining -= step;
           const previous = bullet.pos.clone();
-          temp.copy(bullet.vel).sub(windVector);
-          const drag = WEAPONS[bullet.weapon].drag;
-          bullet.vel.addScaledVector(temp, -drag * temp.length() * step);
-          bullet.vel.y -= 9.81 * step;
-          bullet.pos.addScaledVector(bullet.vel, step);
+          advanceShot(bullet,windVector,step,temp);
           direction.copy(bullet.pos).sub(previous);
           const length = direction.length();
           if(board && previous.z>board.position.z && bullet.pos.z<=board.position.z){
@@ -549,9 +568,23 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
         if (a<=0 && b<=0) endRound(null,lastKill);
         else {
           const defeated = a<=0 ? 0 : 1;
-          if (!bullets.some(bullet=>side(bullet.owner)===defeated && bullet.authoritative)) {
-            endRound(1-defeated,lastKill);
+          const survivor=1-defeated, sign=survivor===0?1:-1;
+          const incoming=bullets.filter(b=>b.authoritative && side(b.owner)===defeated &&
+            b.vel.z*sign>0 && poses.some((p,i)=>state.hp[i]>0 && (p.z-b.pos.z)*sign > -2));
+          if (!incoming.length) {
+            endRound(survivor,lastKill);
+            return;
           }
+          // Only the host predicts the warning. Let actual impacts decide the outcome.
+          const remaining=state.hp.slice();
+          if(incoming.reduce((n,b)=>n+WEAPONS[b.weapon].damage.head,0)>=sum(survivor)){
+            for(const shot of incoming){
+              shot.forecast ??= returnPath(shot,windVector,coverMeshes,sign*(distance+84));
+              const hit=returnTarget(shot.forecast,shot,targets[survivor]);
+              if(hit)remaining[hit.actor]-=hit.amount;
+            }
+          }
+          warnTrade(remaining.every(hp=>hp<=0));
         }
       }
     };
@@ -582,13 +615,13 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
 
     // A player can refill from either depot on their own side. The host
     // verifies distance and keeps a separate cooldown per player.
-    const depots=(team:number)=>[-7,7].map(x=>{
-      const z=(team?-1:1)*(distance+7);
+    const depots=(team:number)=>supplySites[map].map(([offset,advance])=>{
+      const sign=team?-1:1, x=sign*offset, z=sign*(distance-advance);
       return new THREE.Vector3(x,terrainAt?.(x,z)??floorAt(coverBoxes,x,z),z);
     });
     const supplies=[depots(0),depots(1)];
     if(!practice)for(const {x,y,z} of supplies.flat()){
-      box(x,y+.34,z,1.15,.68,.75,0x325547);
+      box(x,y+.22,z,1.15,.92,.75,0x325547);
       box(x,y+.65,z,1.2,.1,.8,0xffbe47);
       for(const dx of [-.34,.34])box(x+dx,y+.34,z,.075,.69,.78,0xfaba40);
     }
@@ -606,6 +639,10 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     };
     const onMessage = (message: GameMessage) => {
       const id=Number(message.actor);
+      if(message.type==="trade_pending"&&!isHost && state.running && message.round===state.round){
+        warnTrade(message.pending===true);
+        return;
+      }
       if(message.type==="supply"&&isHost&&message.round===state.round){supply(id);return}
       if(message.type==="refill"&&!isHost&&id===local){
         rounds[local]=capacity[local];refillAt[local]=elapsed+20;
@@ -660,6 +697,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
         audio.impact(message.surface === "metal" ? "metal" : "ground",point.distanceTo(camera.position),panAt(point));
       } else if (message.type === "round_end" && !isHost) {
         state.running = false;
+        warnTrade(false);
         closeScope();
         state.finished = Boolean(message.finished);
         state.scores = message.scores as [number, number];
@@ -771,19 +809,22 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     const render = (now: number) => {
       if (disposed) return;
       if(replay){
-        const age=Math.max(0,now-filmStart);
+        // Count presented time in solo so a slow swarm frame can't skip the flight.
+        filmAge+=Math.max(0,Math.min(now-lastFrame,solo?80:Infinity));
+        const age=filmAge;
         const progress=Math.min(1,age/2420);
         const path=replay.path,index=Math.max(0,progress*(path.length-1));
         const i=Math.min(path.length-2,Math.floor(index));
         const start=new THREE.Vector3().fromArray(path[i]),end=new THREE.Vector3().fromArray(path[i+1]);
         const along=end.clone().sub(start).normalize();
         roundMesh.visible=progress<1;
+        roundMesh.quaternion.setFromUnitVectors(roundMesh.up,along);
         roundMesh.position.copy(start).lerp(end,index-i);
         const side=new THREE.Vector3(-along.z,0,along.x);
-        camera.position.copy(roundMesh.position).addScaledVector(along,-2.6).addScaledVector(side,.7);
+        camera.position.copy(roundMesh.position).addScaledVector(along,-2.6).addScaledVector(side,1.02);
         camera.position.y+=.39;
         camera.zoom=1.7;
-        const focus=roundMesh.position.clone().addScaledVector(along,1);
+        const focus=roundMesh.position.clone().addScaledVector(along,.87);
         if(progress===1){
           const actor=avatars[replay.actor];
           actor.replayFall((age-2420)/1000);
@@ -951,7 +992,8 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
       updateAvatar(local);
     };
     const onMouseDown = (event: MouseEvent) => {
-      if(replay){event.preventDefault();finishReplay();return}
+      // Ordinary aiming/firing clicks must not dismiss the last shot.
+      if(replay)return;
       if (event.target !== renderer.domElement) return;
       if (state.finished) return;
       audio.unlock(map);
@@ -989,7 +1031,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
       if (zoom !== previous) setHud(current => ({ ...current, zoom }));
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if(replay && event.code==="Space"){event.preventDefault();finishReplay();return}
+      if(replay && event.code==="Space"){event.preventDefault();if(!event.repeat)finishReplay();return}
       if (event.code === "KeyM" && !event.repeat) {
         audio.enable(!settings.current.sound);
         if (hasControl() && !settings.current.sound) audio.unlock(map);
@@ -1088,7 +1130,11 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
   const { maxZoom, scopeFov } = WEAPONS[initial.weapons[local]];
 
   return (
-    <main className="game-shell">
+    <main className="game-shell" data-scoped={hud.aimed&&!film}>
+      {hud.aimed && !film && <div className="scope-wind">
+        <span>RÜZGÂR</span>
+        <strong>{Math.abs(windRight)<.05?"·":windRight>0?"→":"←"} {Math.abs(hud.wind).toFixed(1)} <small>m/sn</small></strong>
+      </div>}
       <div className="game-canvas" ref={mountRef} />
       {film ? <div className="film"><div>{hud.hp.every(hp=>hp<=0) ? "Çifte ölüm · Berabere" : "Son atış"} · {Math.round(film.distance)} m · {film.time.toFixed(2)} sn · {zoneNames[film.zone]}</div><button onClick={()=>skip.current()}>Geç · Space</button></div> : <>
       <div className="game-topbar">
@@ -1104,11 +1150,11 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
         </div>
         <div className="enemy-health"><span>{swarm ? `Kalan Avcı · ${hud.remaining}/10` : teams ? initial.names[enemy]+" · "+hud.remaining+"/2" : initial.names[enemy]}</span><div className="health-track"><i style={{ width: `${rivalHealth}%` }} /></div></div>
       </div>}
-      {mate>=0&&!hud.hp[local]&&hud.running&&<div className="round-overlay countdown">Elendin · Takım arkadaşın oynuyor</div>}
+      {mate>=0&&!hud.hp[local]&&hud.hp[mate]>0&&hud.running&&<div className="round-overlay countdown">Elendin · Takım arkadaşın oynuyor</div>}
       {hud.aimed ? (
         <div className="scope-ui">
           <div className="scope-frame">
-            {!hud.overlay && hud.zoom === baseZoom(scopeFov) && <span className="zoom-hint">Tekerlekle yakınlaştır</span>}
+            {!hud.overlay && !tradePending && hud.zoom === baseZoom(scopeFov) && <span className="zoom-hint">Tekerlekle yakınlaştır</span>}
             <div className="scope-crosshair" aria-hidden="true">
               <span className="scope-h" /><span className="scope-v" /><span className="scope-center" />
               {[1, 2, 3, 4, 5].map(n => <span key={n} className="scope-tick" style={{ top: `calc(50% + ${n * milStep}vh)` }} />)}
@@ -1120,16 +1166,11 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
             {breathing.phase !== "ready" && <b>{(Math.ceil(breathing.remaining / 100) / 10).toFixed(1).replace(".", ",")} sn</b>}
             <div><i style={{ transform: `scaleX(${breathing.fraction})` }} /></div>
           </div>}
-          <div className="scope-info"><span>MESAFE <strong>{hud.distance ? `${hud.distance} m` : "—"}</strong></span><span className="scope-power">ZOOM<strong>{zoomLabel(hud.zoom)}× <small>/ {maxZoom}×</small></strong></span><span>RÜZGÂR <strong>{Math.abs(windRight)<.05?"·":windRight > 0 ? "→" : "←"} {Math.abs(hud.wind).toFixed(1)} m/sn</strong></span></div>
+          <div className="scope-info"><span>MESAFE <strong>{hud.distance ? `${hud.distance} m` : "—"}</strong></span><span className="scope-power">ZOOM<strong>{zoomLabel(hud.zoom)}× <small>/ {maxZoom}×</small></strong></span></div>
         </div>
       ) : <div className="plain-crosshair" aria-hidden="true">·</div>}
       <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toLocaleUpperCase("tr-TR")} <span>300 m sıfırlama</span></div><div>F ikmal · WASD hareket · E zıpla · R çömel / yat / kalk · sağ tık dürbün · tekerlek zoom · sol tık ateş · Space nefes tut</div></div>
-      {hud.running && hud.hp.some(hp=>hp<=0) && <div className="round-overlay countdown">Mermi havada</div>}
-      <div className="hit-notice" role="status">
-        {hits.dealt && <span className="hit-dealt">{hits.dealt}</span>}
-        {hits.taken && <span className="hit-taken">{hits.taken}</span>}
-        {!hits.dealt && !hits.taken && hud.notice && <span>{hud.notice}</span>}
-      </div>
+      {hud.running && tradePending && <div className="round-overlay countdown">Mermi havada</div>}
       {hud.overlay && !hud.finished && <div className={hud.running ? "round-overlay countdown" : "round-overlay"}>{hud.overlay}</div>}
       {hud.finished && <div className="results"><section><h2>{hud.overlay}</h2>
         <table><thead><tr><th>Maç özeti</th>{initial.names.map((name,i)=><th key={i}>{name}</th>)}</tr></thead>
@@ -1144,6 +1185,11 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
         {!practice && initial.map === "industrial" && <span>Sarı kenarlı merdivenlerden yürüyerek çatıya çık.</span>}
         <span>{practice ? "Merkezden sapma santimetreyle gösterilir." : swarm ? "10 Avcı’yı yen · Sağ tıkla dürbünü aç · Esc ile duraklat" : solo ? "Sağ tıkla dürbünü aç · Karşıda Avcı’yı bul · Esc ile duraklat" : "Fare hareketiyle bak · ESC ile fareyi serbest bırak"}</span><button onClick={onLeave}>{solo ? "Ana menü" : "Odadan çık"}</button></div></div>}
       </>}
+      <div className="hit-notice" role="status">
+        {hits.dealt && <span className="hit-dealt">{hits.dealt}</span>}
+        {hits.taken && <span className="hit-taken">{hits.taken}</span>}
+        {!film && !hits.dealt && !hits.taken && hud.notice && <span>{hud.notice}</span>}
+      </div>
     </main>
   );
 }
