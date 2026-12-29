@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { MapId } from "./duel-config";
+import { MAGAZINE, type MapId } from "./duel-config";
 import type { Movement } from "./posture";
 
 type Point = [x: number, advance: number];
@@ -78,6 +78,8 @@ export class Hunter {
   private timer = 0;
   private pace = 0;
   private cooldown = 0;
+  private loaded = 0;
+  private reloadLeft = 0;
   private checkIn = 0;
   private seenFor = 0;
   private aimTime = 0;
@@ -101,7 +103,7 @@ export class Hunter {
   constructor(map:MapId, private distance:number, private shotInterval:number,
     private floor:(x:number,z:number)=>number,
     private clear:(from:THREE.Vector3,to:THREE.Vector3)=>boolean,
-    private hard = false, private post?: Cover, private night=false) {
+    private hard = false, private post?: Cover, private night=false, private magazine=MAGAZINE.balanced) {
     this.spots = positions[map];
     this.spot = pick(this.spots);
   }
@@ -115,6 +117,8 @@ export class Hunter {
     this.hiding = 1;
     this.path = [];
     this.transition = undefined;
+    this.loaded = this.magazine.size;
+    this.reloadLeft = 0;
     this.attempts = this.cooldown = this.retreatDelay = 0;
     this.changeCover = this.feint = false;
     this.timer = this.post ? between(2.9,8) : between(2.8,3.7);
@@ -217,6 +221,12 @@ export class Hunter {
     switch (this.phase) {
       case "hide": {
         move.stance = hideStance;
+        // Only count reload time in cover. Taking a hit cannot shorten it.
+        if (!this.loaded) {
+          this.reloadLeft -= dt;
+          if (this.reloadLeft > 0) break;
+          this.loaded = this.magazine.size;
+        }
         if (this.timer>0 || !unlocked) break;
         if (this.changeCover && !this.post) {
           this.changeCover=false;
@@ -257,6 +267,7 @@ export class Hunter {
           if (observe(eye)) {
             fire(eye,this.sight);
             this.attempts++;
+            if (--this.loaded === 0) this.reloadLeft = this.magazine.seconds;
             this.cooldown=this.shotInterval;
           }
           this.withdraw(this.hard ? between(0.04,0.1) : between(0.08,0.21));

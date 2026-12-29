@@ -7,10 +7,10 @@ export function moonlight(scene:THREE.Scene,map:MapId,distance:number){
   // Snow has baked vertex colours. Tint only terrain, before adding actors.
   if(mountain)scene.traverse(obj=>{
     if(obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshBasicMaterial)
-      obj.material.color.setHex(0x91adc9);
+      obj.material.color.setHex(0x6989ab);
   });
   const fog=scene.fog as THREE.Fog;
-  fog.color.setHex(mountain?0x6987aa:0x405a81);
+  fog.color.setHex(mountain?0x455f85:0x273e61);
   fog.near=distance*1.12;
   fog.far=distance*3.8;
   const time={value:0};
@@ -22,7 +22,7 @@ export function moonlight(scene:THREE.Scene,map:MapId,distance:number){
     float hash(vec2 p){return fract(sin(dot(p,vec2(113.3,47.1)))*42235.1);}
     void main(){
       vec3 d=normalize(ray);
-      vec3 c=mix(haze,vec3(.005,.012,.058),smoothstep(-.09,.51,d.y));
+      vec3 c=mix(haze,vec3(.002,.006,.029),smoothstep(-.09,.51,d.y));
       vec2 grid=d.xz/(1.+abs(d.y))*185.;
       float star=hash(floor(grid));
       float radius=length(fract(grid)-.5);
@@ -68,7 +68,7 @@ export function moonlight(scene:THREE.Scene,map:MapId,distance:number){
   return (clock:number,scoped:boolean)=>{
     time.value=clock;
     // Preserve silhouettes in weather without drawing through cover.
-    fog.color.setHex(mountain?0x6987aa:0x405a81);
+    fog.color.setHex(mountain?0x455f85:0x273e61);
     fog.far=Math.max(fog.far,distance*(scoped?4.6:3.15));
     fog.near=Math.max(fog.near,distance*(scoped?1.55:.75));
   };

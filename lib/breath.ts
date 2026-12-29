@@ -20,7 +20,7 @@ export class Breath {
     if (this.start === null) return;
     this.end = Math.min(now, this.start + HOLD_MS);
     this.effort = Math.max(0, this.end - this.start) / HOLD_MS;
-    this.recovery = 900 + 3100 * this.effort;
+    this.recovery = 200 + 3800 * this.effort ** 1.5;
     this.start = null;
   }
 
@@ -34,8 +34,8 @@ export class Breath {
     const fatigue = smooth((elapsed - 4000) / 1000);
     const sway = NORMAL_SWAY - 0.00102 * settle;
     // A single damped exhale, with a greater movement after a long hold.
-    const phase = recovering ? Math.min(1, sinceRelease / (600 + 300 * this.effort)) : 0;
-    const exhale = (0.0011 + 0.0022 * this.effort) * (1 - phase) ** 2;
+    const phase = recovering ? Math.min(1, sinceRelease / (200 + 700 * this.effort)) : 0;
+    const exhale = 0.0033 * this.effort ** 1.35 * (1 - phase) ** 2;
     const tremor = 0.00024 * fatigue * settle;
     return {
       x: Math.sin(now * 0.0015) * sway + Math.sin(now * 0.027) * tremor + Math.sin(phase * 10) * exhale * 0.42,

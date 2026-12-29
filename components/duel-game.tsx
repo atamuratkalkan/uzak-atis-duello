@@ -156,9 +156,9 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     renderer.shadowMap.enabled = false;
     renderer.domElement.className = "world-canvas";
     mount.appendChild(renderer.domElement);
-    const ambient=night?new THREE.HemisphereLight(0xb0ceff,0x657caa,1.43):new THREE.HemisphereLight(0xffffff,0x41505b,2.2);
+    const ambient=night?new THREE.HemisphereLight(0xb0ceff,0x657caa,.84):new THREE.HemisphereLight(0xffffff,0x41505b,2.2);
     scene.add(ambient);
-    const sun = new THREE.DirectionalLight(night?0xa6caff:0xffffff,night?1.52:2.2);
+    const sun = new THREE.DirectionalLight(night?0xa6caff:0xffffff,night?.92:2.2);
     sun.position.set(-170,night?95:260,night?-25:120);
     scene.add(sun);
 
@@ -232,8 +232,8 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     };
     const hunters = (solo || coop) && isHost && !practice ? posts.map((post,i) => ({
       actor: i+humans,
-      brain: new Hunter(map, distance, WEAPONS[guns[humans]].interval,
-        terrainAt ?? ((x,z) => floorAt(coverBoxes,x,z)), clearSight, initial.difficulty === "hard", post, night),
+      brain: new Hunter(map, distance, WEAPONS[guns[humans+i]].interval,
+        terrainAt ?? ((x,z) => floorAt(coverBoxes,x,z)), clearSight, initial.difficulty === "hard", post, night, MAGAZINE[guns[humans+i]]),
     })) : [];
     let squadCooldown = 0;
 
@@ -997,7 +997,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
       }
       if(nightScene){
         nightScene(climate.clock,state.aim);
-        ambient.intensity=state.aim?1.94:1.43;
+        ambient.intensity=state.aim?1.52:.84;
         for(const actor of avatars){
           const material=actor.parts[0].material as THREE.MeshLambertMaterial;
           material.color.setScalar(state.aim?(winter?1.35:1.65):1);
