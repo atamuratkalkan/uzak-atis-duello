@@ -2,6 +2,10 @@ export type WeaponId = "heavy" | "balanced" | "rapid";
 export type MapId = "canyon" | "mountain" | "industrial";
 export type Zone = "head" | "body" | "arm" | "leg";
 
+export const MAGAZINE:Record<WeaponId,{size:number;seconds:number}>={
+  heavy:{size:5,seconds:3.8}, balanced:{size:5,seconds:2.6}, rapid:{size:9,seconds:2.1},
+};
+
 export const AMMO:Record<WeaponId,number>={heavy:10,balanced:15,rapid:30};
 
 export const WEAPONS: Record<WeaponId, {

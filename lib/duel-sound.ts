@@ -119,6 +119,11 @@ export class DuelSound {
     }
   }
 
+  magazine(ready:boolean) {
+    this.cue(true,ready?4400:2600,700,.19,.085,-.12);
+    this.cue(true,ready?1800:1100,420,.16,.09,.08,ready?.08:.2);
+  }
+
   land(map: MapId) {
     this.cue(false,112,43,0.23,0.22);
     this.cue(true,map === "industrial" ? 1650 : 740,160,0.35,0.24);

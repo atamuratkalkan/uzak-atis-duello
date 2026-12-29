@@ -15,7 +15,7 @@ import { Movement, eyeHeight, SPEED, STANCES } from "../lib/posture";
 import { buildMountain, plantForest, snowFlurries } from "../lib/mountain";
 import { buildCanyon } from "../lib/canyon";
 import { buildYard, floorAt, YARD_DISTANCE, type Block } from "../lib/industrial";
-import { AMMO, GameMessage, MAPS, MapId, WEAPONS, WeaponId, Zone } from "../lib/duel-config";
+import { MAGAZINE, AMMO, GameMessage, MAPS, MapId, WEAPONS, WeaponId, Zone } from "../lib/duel-config";
 
 type Props = {
   seat:number;
@@ -55,7 +55,8 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
   const mySide=Number(local>=split);
   const enemy=1-mySide;
   const mate=split===2?(local^1):-1;
-  const [ammo,setAmmo]=useState(0);
+  const [ammo,setAmmo]=useState("");
+  const [reloadTicks,setReload]=useState(0);
   const [guide,setGuide]=useState("");
   const soundRef = useRef<DuelSound | null>(null);
   const settings = useRef({sound,toggleSound});
@@ -96,6 +97,8 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     const guns=Array.from({length:size},(_,i)=>initial.weapons[i]??"balanced");
     const capacity=guns.map(w=>AMMO[w]);
     const rounds=capacity.slice();
+    const loaded=guns.map(w=>MAGAZINE[w].size);
+    const until=guns.map(()=>0);
     const refillAt=capacity.map(()=>0);
     const remote=guns.map(()=>({pitch:0,aim:false,hold:false,power:0,peek:0,hide:0}));
     const gun = WEAPONS[guns[local]];
@@ -316,6 +319,38 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
       breath.release(performance.now());
       setHud(current => current.aimed ? { ...current, aimed: false, zoom: 1 } : current);
     };
+    // rounds includes the loaded magazine. Reloading transfers ammo, never creates it.
+    const displayAmmo=()=>{
+      setAmmo(loaded[local]+" / "+(practice?"∞":rounds[local]-loaded[local]));
+      setReload(Math.max(0,Math.ceil((until[local]-elapsed)*10)));
+    };
+    const syncMagazine=(id:number)=>{
+      if(id===local)displayAmmo();
+      else if(isHost)send({type:"magazine",actor:id,round:state.round,total:rounds[id],loaded:loaded[id],busy:until[id]>0});
+    };
+    const reload=(id:number)=>{
+      if(!state.running||!state.hp[id]||id>=humans||settling()||until[id])return;
+      const mag=MAGAZINE[guns[id]];
+      if(loaded[id]>=mag.size||(!practice&&rounds[id]<=loaded[id])){
+        if(id===local)notice(loaded[id]>=mag.size?"Şarjör dolu":"Yedek yok · İkmal noktasına git");
+        else syncMagazine(id);
+        return;
+      }
+      until[id]=elapsed+mag.seconds;
+      if(id===local){closeScope();audio.magazine(false)}
+      syncMagazine(id);
+    };
+    const tickReload=()=>{
+      for(let id=0;id<humans;id++){
+        if(!until[id]||!state.hp[id])continue;
+        if(isHost&&elapsed>=until[id]){
+          until[id]=0;
+          loaded[id]=Math.min(MAGAZINE[guns[id]].size,rounds[id]);
+          if(id===local)audio.magazine(true);
+          syncMagazine(id);
+        }else if(id===local)setReload(Math.max(1,Math.ceil((until[id]-elapsed)*10)));
+      }
+    };
     const updateFireLabel = (now: number) => {
       if (gun.shotsPerCycle === 1) return;
       const tenths = Math.min(gun.interval * 10, Math.ceil((state.readyAt - now) / 100));
@@ -347,7 +382,8 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
       warnTrade(false);
       state.hp=fresh();
       capacity.forEach((n,i)=>{rounds[i]=n});refillAt.fill(0);
-      setAmmo(rounds[local]);setGuide("");
+      until.fill(0);guns.forEach((w,i)=>{loaded[i]=MAGAZINE[w].size});
+      displayAmmo();setGuide("");
       remote.forEach(p=>Object.assign(p,{pitch:0,aim:false,hold:false,power:0,peek:0,hide:0}));
       state.scores = [...scores] as [number, number];
       state.round = round;
@@ -440,10 +476,12 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     const addBullet = (owner: number, origin: number[], aim: number[], authoritative: boolean) => {
       // The host also rejects early shots arriving from the other player.
       if (!state.running || !state.hp[owner] || settling() || (authoritative && performance.now() < state.fireUnlockAt)) return;
-      if(owner<humans && !practice && (authoritative||owner===local)){
-        if(!rounds[owner])return;
-        rounds[owner]--;
-        if(owner===local)setAmmo(rounds[local]);
+      if(owner<humans && (authoritative||owner===local)){
+        if(until[owner]||!loaded[owner])return;
+        loaded[owner]--;
+        if(!practice)rounds[owner]--;
+        if(!loaded[owner]&&rounds[owner])reload(owner);
+        else if(owner===local)displayAmmo();
       }
       if(authoritative&&!solo)send({type:"shot",actor:owner,origin,aim,round:state.round});
       const gun = WEAPONS[guns[owner]];
@@ -591,6 +629,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
 
     const shoot = () => {
       if (settling()||!state.hp[local]) return;
+      if(until[local])return;
       if(!practice&&!rounds[local]){notice("Mermi bitti · İkmal noktasına git");return}
       if(practice && camera.getWorldDirection(direction).z>-.68){notice("Hedefe dön");return}
       if (!state.running || (document.pointerLockElement !== renderer.domElement && !fallbackLook)) return;
@@ -610,7 +649,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
       addBullet(local, origin, aim, isHost);
       if(!isHost)send({type:"shoot",origin,aim,round:state.round});
       pitch = Math.min(0.5, pitch + gun.recoil);
-      notice("Atış");
+      if(!until[local])notice("Atış");
     };
 
     // A player can refill from either depot on their own side. The host
@@ -634,8 +673,10 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
       if(!state.running||!state.hp[id]||id>=humans||practice||rounds[id]>=capacity[id]||
         elapsed<refillAt[id]||avatars[id].group.position.distanceTo(nearest(id))>2.7)return;
       rounds[id]=capacity[id];refillAt[id]=elapsed+20;
-      if(id===local){setAmmo(rounds[id]);notice("Mühimmat doldu")}
-      else send({type:"refill",actor:id});
+      if(!loaded[id]&&!until[id])reload(id);
+      else syncMagazine(id);
+      if(id===local)notice("Mühimmat doldu");
+      else send({type:"refill",actor:id,round:state.round});
     };
     const onMessage = (message: GameMessage) => {
       const id=Number(message.actor);
@@ -644,9 +685,19 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
         return;
       }
       if(message.type==="supply"&&isHost&&message.round===state.round){supply(id);return}
-      if(message.type==="refill"&&!isHost&&id===local){
-        rounds[local]=capacity[local];refillAt[local]=elapsed+20;
-        setAmmo(rounds[local]);notice("Mühimmat doldu");return;
+      if(message.type==="reload"&&isHost&&message.round===state.round){reload(id);return}
+      if(!isHost&&id===local&&message.round===state.round){
+        if(message.type==="refill"){
+          refillAt[local]=elapsed+20;notice("Mühimmat doldu");return;
+        }
+        if(message.type==="magazine"){
+          rounds[id]=Number(message.total);
+          loaded[id]=Number(message.loaded);
+          if(message.busy&&!until[id]){closeScope();audio.magazine(false)}
+          if(!message.busy&&until[id])audio.magazine(true);
+          until[id]=message.busy?(until[id]||elapsed+MAGAZINE[guns[id]].seconds):0;
+          displayAmmo();return;
+        }
       }
       if(message.type==="pose"||message.type==="shoot"||message.type==="shot"){
         if(!Number.isInteger(id)||!avatars[id]||id===local||!state.running||
@@ -853,6 +904,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
       lastFrame = now;
       if(state.running){
         elapsed+=dt;
+        tickReload();
         if(board && practice)board.position.x=practice.moving?Math.sin(elapsed*.85)*5:0;
         if(isHost&&!practice){climate.step(dt);state.wind=climate.wind}
       }
@@ -1007,7 +1059,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
         else renderer.domElement.requestPointerLock()?.catch(fallback);
         return;
       }
-      if (event.button === 2 && state.running && state.hp[local]>0) {
+      if (event.button === 2 && !until[local] && state.running && state.hp[local]>0) {
         if (state.aim) {
           closeScope();
         } else {
@@ -1042,6 +1094,13 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
       if (event.code === "Escape" && fallbackLook) { fallbackLook = false; onPointerLock(); }
       if (!hasControl() || !state.running || event.target instanceof HTMLButtonElement) return;
       if(!state.hp[local])return;
+      if(event.code==="KeyT"&&!event.repeat){
+        if(!until[local]){
+          reload(local);
+          if(!isHost&&until[local])send({type:"reload",round:state.round});
+        }
+        return;
+      }
       if(event.code==="KeyF"&&!practice&&!event.repeat){
         if(avatars[local].group.position.distanceTo(nearest(local))>2.5)notice("Sarı ikmal sandığına yaklaş");
         else if(isHost)supply(local);
@@ -1142,11 +1201,15 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
         {practice?<div className="game-score">{practice.metres} m · {practice.moving?"Hareketli":"Sabit"}</div>:<div className="game-score">{initial.names[0]} <strong>{hud.scores[0]} : {hud.scores[1]}</strong> {initial.names[1]}</div>}
         <div className="game-round">{practice ? "Poligon" : `${hud.round}. TUR`}</div>
       </div>
-      {practice ? <div className="range-result">{result||"Merkezi hedefle"}{fireLabel&&<small>{fireLabel}</small>}</div> : <div className="health-panels">
+      {hud.running && hud.hp[local]>0 && reloadTicks>0 && <div className="reload-meter" role="status">
+        Şarjör değişiyor · {(reloadTicks/10).toFixed(1).replace(".",",")} sn
+        <progress max={MAGAZINE[initial.weapons[local]].seconds} value={Math.max(0,MAGAZINE[initial.weapons[local]].seconds-reloadTicks/10)}/>
+      </div>}
+      {practice ? <div className="range-result">{result||"Merkezi hedefle"} · {ammo}{fireLabel&&<small>{fireLabel}</small>}</div> : <div className="health-panels">
         <div className="health-panel"><span>CAN</span><strong>{hud.hp[local]}</strong><div className="health-track"><i style={{ width: `${100 * hud.hp[local] / maxHealth}%` }} /></div><div className="stance">{stanceLabel}</div>
-          <div className="fire-label">Mermi · {ammo}{guide&&<div>{guide}</div>}</div>
+          <div className="fire-label">Şarjör · {ammo}{guide&&<div>{guide}</div>}</div>
           {mate>=0&&<div className="stance">{mySide?"B":"A"} · {initial.players?.[mate]} · {hud.hp[mate]} can</div>}
-          {fireLabel && hud.running && <div className="fire-label">{fireLabel}</div>}
+          {fireLabel && !reloadTicks && hud.running && <div className="fire-label">{fireLabel}</div>}
         </div>
         <div className="enemy-health"><span>{swarm ? `Kalan Avcı · ${hud.remaining}/10` : teams ? initial.names[enemy]+" · "+hud.remaining+"/2" : initial.names[enemy]}</span><div className="health-track"><i style={{ width: `${rivalHealth}%` }} /></div></div>
       </div>}
@@ -1169,7 +1232,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
           <div className="scope-info"><span>MESAFE <strong>{hud.distance ? `${hud.distance} m` : "—"}</strong></span><span className="scope-power">ZOOM<strong>{zoomLabel(hud.zoom)}× <small>/ {maxZoom}×</small></strong></span></div>
         </div>
       ) : <div className="plain-crosshair" aria-hidden="true">·</div>}
-      <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toLocaleUpperCase("tr-TR")} <span>300 m sıfırlama</span></div><div>F ikmal · WASD hareket · E zıpla · R çömel / yat / kalk · sağ tık dürbün · tekerlek zoom · sol tık ateş · Space nefes tut</div></div>
+      <div className="game-bottom"><div>{WEAPONS[initial.weapons[local]].name.toLocaleUpperCase("tr-TR")} <span>300 m sıfırlama</span></div><div>T şarjör · F ikmal · WASD hareket · E zıpla · R çömel / yat / kalk · sağ tık dürbün · tekerlek zoom · sol tık ateş · Space nefes tut</div></div>
       {hud.running && tradePending && <div className="round-overlay countdown">Mermi havada</div>}
       {hud.overlay && !hud.finished && <div className={hud.running ? "round-overlay countdown" : "round-overlay"}>{hud.overlay}</div>}
       {hud.finished && <div className="results"><section><h2>{hud.overlay}</h2>

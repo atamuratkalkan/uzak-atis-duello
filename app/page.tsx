@@ -6,7 +6,7 @@ import { Sun, Moon, Crosshair, UserRound, UsersRound, Volume2, VolumeX, Play } f
 import { RifleCards } from "../components/rifle-cards";
 import { MarksmanPreview } from "../components/marksman-preview";
 import { RangeSky } from "../components/range-sky";
-import { AMMO, GameMessage, MAPS, MapId, WEAPONS, WeaponId } from "../lib/duel-config";
+import { MAGAZINE, AMMO, GameMessage, MAPS, MapId, WEAPONS, WeaponId } from "../lib/duel-config";
 
 type Mode="duel"|"teams"|"coop";
 const labels={duel:"1’e 1",teams:"2’ye 2",coop:"2’ye 10 Avcı"};
@@ -169,7 +169,7 @@ export default function Home() {
             const player={name:message.name.slice(0,24)||"Oyuncu",weapon:message.weapon as WeaponId};
             setPlayers(old=>({...old,[slot]:player}));
           } else if(host){
-            if(["pose","shoot","supply"].includes(message.type))gameHandlerRef.current?.({...message,actor:slot});
+            if(["pose","shoot","supply","reload"].includes(message.type))gameHandlerRef.current?.({...message,actor:slot});
           } else if(message.type==="roster"){
             setPlayers(message.players as Record<number,Player>);
           } else if(message.type==="lost"){
@@ -357,7 +357,7 @@ export default function Home() {
           {!solo&&!room&&<p className="mode-hint">{mode==="teams"?"İlk iki oyuncu A, sonraki iki oyuncu B takımında.":mode==="coop"?"İki arkadaş, kişi başına 100 can. Birlikte 10 Avcı’yı yenin.":"Bir arkadaşınla düello yap."} Kodla katılırsan odanın modu geçerli olur.</p>}
           <h2>Tüfeğini seç</h2>
           <RifleCards value={weapon} choose={setWeapon}/>
-          {!range&&<p className="mode-hint">{AMMO[weapon]} mermi · Sarı sandıkta F ile ikmal · 20 sn bekleme</p>}
+          {!range&&<p className="mode-hint">{MAGAZINE[weapon].size} mermi + {AMMO[weapon]-MAGAZINE[weapon].size} yedek · T şarjör ({MAGAZINE[weapon].seconds.toFixed(1).replace(".",",")} sn) · F ikmal (20 sn)</p>}
           {range ? <>
             <p className="mode-hint">Süre sınırı yok. Her atıştan sonra merkezden sapmanı santimetre olarak gör.</p>
             <button className="primary-button solo-start" onClick={()=>setMatch({map:"industrial",wind,practice:{metres,moving},round:1,scores:[0,0],weapons:[weapon,"balanced"],names:["Sen","Hedef"]})}><Play size={17}/> Poligona gir</button>
@@ -398,7 +398,7 @@ export default function Home() {
           {room?.role === "host" && <button className="primary-button start-button" onClick={startMatch} disabled={!connected}>Maçı başlat</button>}
           {room?.role === "guest" && connected && <p className="waiting-note">Oda sahibi düelloyu başlatacak.</p>}
           {status && !room && <p className="status-note" role="status">{status}</p>}
-          <p className="controls-note"><span><kbd>WASD</kbd> Hareket</span><span><kbd>E</kbd> Zıpla</span><span><kbd>R</kbd> Çömel / yat / kalk</span><span><kbd>Sağ tık</kbd> Dürbün</span><span><kbd>Tekerlek</kbd> Zoom</span><span><kbd>Sol tık</kbd> Ateş</span><span><kbd>Space</kbd> Nefes tut</span><span><kbd>F</kbd> İkmal</span><span><kbd>M</kbd> Ses</span></p>
+          <p className="controls-note"><span><kbd>WASD</kbd> Hareket</span><span><kbd>E</kbd> Zıpla</span><span><kbd>R</kbd> Çömel / yat / kalk</span><span><kbd>Sağ tık</kbd> Dürbün</span><span><kbd>Tekerlek</kbd> Zoom</span><span><kbd>Sol tık</kbd> Ateş</span><span><kbd>Space</kbd> Nefes tut</span><span><kbd>T</kbd> Şarjör</span><span><kbd>F</kbd> İkmal</span><span><kbd>M</kbd> Ses</span></p>
         </div>
       </section>
     </main>
