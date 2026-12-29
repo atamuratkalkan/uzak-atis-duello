@@ -233,7 +233,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     const hunters = (solo || coop) && isHost && !practice ? posts.map((post,i) => ({
       actor: i+humans,
       brain: new Hunter(map, distance, WEAPONS[guns[humans+i]].interval,
-        terrainAt ?? ((x,z) => floorAt(coverBoxes,x,z)), clearSight, initial.difficulty === "hard", post, night, MAGAZINE[guns[humans+i]]),
+        terrainAt ?? ((x,z) => floorAt(coverBoxes,x,z)), clearSight, initial.difficulty === "hard", post, night, MAGAZINE[guns[humans+i]], capacity[humans+i]),
     })) : [];
     let squadCooldown = 0;
 

@@ -1,10 +1,11 @@
 import * as THREE from "three";
-import { MAGAZINE, type MapId } from "./duel-config";
+import { supplySites } from "./field";
+import { AMMO, MAGAZINE, type MapId } from "./duel-config";
 import type { Movement } from "./posture";
 
 type Point = [x: number, advance: number];
 type Cover = { hide: Point; peek: Point[]; prone?: boolean; gate?: Point };
-type Phase = "hide" | "approach" | "aim" | "withdraw" | "relocate";
+type Phase = "hide" | "approach" | "aim" | "withdraw" | "relocate" | "supply" | "refill" | "return";
 type Pose = { x: number; z: number; yaw: number };
 
 // Metres relative to the hunter's spawn. Gates lead around stairs, crates
@@ -65,6 +66,30 @@ export const squadPosts: Record<MapId, Cover[]> = {
   ],
 };
 
+// Intermediate waypoints in squadPosts order, then solo-only posts.
+// The final approach stops one metre short of the crate.
+const routes:Record<MapId,Point[][]>={"industrial":[[[1,5],[0,50]],
+[[-1,8],[0,51]],
+[[0,12],[0,50]],
+[[0,13],[0,51]],
+[[1,37],[1,51]],
+[[-7,45],[-8,51]],
+[[14,50],[14,54]],
+[[-9,23],[-7,14],[-6,14],[2,22]],
+[],[]],
+"canyon":[[[0,5],[0,44]],
+[[0,4],[0,42]],
+[],[[0,4],[0,43]],
+[[-28,16],[-6,28],[0,44]],
+[[33,9],[32,10],[32,9],[31,10],[25,4]],
+[[-22,34]],
+[[14,28]],
+[],[[31,51],[30,54]]],
+"mountain":[[],[],[[0,6],[0,32]],
+[],[[18,24]],
+[],[[-29,49],[-19,53]],
+[],[],[[24,32]]]};
+
 const between = (a:number,b:number) => a + (b-a)*Math.random();
 const pick = <T,>(items:T[]) => items[Math.floor(Math.random()*items.length)];
 const separation = (a:Point,b:Point) => Math.hypot(a[0]-b[0],a[1]-b[1]);
@@ -79,6 +104,9 @@ export class Hunter {
   private pace = 0;
   private cooldown = 0;
   private loaded = 0;
+  private reserve = 0;
+  private supplyCooldown = 0;
+  private home: Point[] = [];
   private reloadLeft = 0;
   private checkIn = 0;
   private seenFor = 0;
@@ -100,10 +128,10 @@ export class Hunter {
     return side * Math.sin(Math.PI*this.transition.progress) * (this.phase==="withdraw" ? .35 : 1);
   }
 
-  constructor(map:MapId, private distance:number, private shotInterval:number,
+  constructor(private map:MapId, private distance:number, private shotInterval:number,
     private floor:(x:number,z:number)=>number,
     private clear:(from:THREE.Vector3,to:THREE.Vector3)=>boolean,
-    private hard = false, private post?: Cover, private night=false, private magazine=MAGAZINE.balanced) {
+    private hard = false, private post?: Cover, private night=false, private magazine=MAGAZINE.balanced, private capacity=AMMO.balanced) {
     this.spots = positions[map];
     this.spot = pick(this.spots);
   }
@@ -118,7 +146,9 @@ export class Hunter {
     this.path = [];
     this.transition = undefined;
     this.loaded = this.magazine.size;
-    this.reloadLeft = 0;
+    this.reloadLeft = this.supplyCooldown = 0;
+    this.reserve = this.capacity-this.loaded;
+    this.home = [];
     this.attempts = this.cooldown = this.retreatDelay = 0;
     this.changeCover = this.feint = false;
     this.timer = this.post ? between(2.9,8) : between(2.8,3.7);
@@ -153,6 +183,17 @@ export class Hunter {
     this.spot = next;
     this.pace = between(5.2,7.7);
     this.phase = "relocate";
+  }
+
+  private seekSupply() {
+    const index=squadPosts[this.map].indexOf(this.spot);
+    const via=routes[this.map][index] ?? [];
+    const stop=supplySites[this.map].map(([x,z]):Point=>[-x,z-1])
+      .sort((a,b)=>separation(a,this.spot.hide)-separation(b,this.spot.hide))[0];
+    this.path=[...via,stop];
+    this.home=[...via].reverse().concat([this.spot.hide]);
+    this.phase="supply";
+    this.changeCover=false;
   }
 
   private withdraw(delay:number) {
@@ -216,16 +257,46 @@ export class Hunter {
     fire:(eye:THREE.Vector3,target:THREE.Vector3)=>void, canFire=true) {
     this.timer -= dt;
     this.cooldown -= dt;
+    this.supplyCooldown=Math.max(0,this.supplyCooldown-dt);
     if(this.phase!=="approach" && this.phase!=="withdraw") move.step(dt);
     const hideStance = this.spot.prone ? 2 : 1;
     switch (this.phase) {
+      case "supply":
+      case "return": {
+        move.stance=0;
+        const next=this.path[0];
+        bot.yaw=Math.atan2(bot.x-next[0],bot.z+this.distance-next[1]);
+        if(this.walk(bot,move,dt,7)){
+          if(this.phase==="supply"){
+            this.phase="refill";
+            this.timer=this.magazine.seconds;
+          }else{
+            this.phase="hide";
+            move.stance=hideStance;
+            this.timer=.7;
+          }
+        }
+        this.hiding=0;
+        return;
+      }
+      case "refill":
+        move.stance=1;
+        if(this.supplyCooldown>0 || this.timer>0)break;
+        this.loaded=this.magazine.size;
+        this.reserve=this.capacity-this.loaded;
+        this.supplyCooldown=20;
+        this.phase="return";
+        this.path=this.home;
+        break;
       case "hide": {
         move.stance = hideStance;
         // Only count reload time in cover. Taking a hit cannot shorten it.
         if (!this.loaded) {
+          if(!this.reserve){this.seekSupply();break;}
           this.reloadLeft -= dt;
           if (this.reloadLeft > 0) break;
-          this.loaded = this.magazine.size;
+          this.loaded = Math.min(this.reserve,this.magazine.size);
+          this.reserve -= this.loaded;
         }
         if (this.timer>0 || !unlocked) break;
         if (this.changeCover && !this.post) {
