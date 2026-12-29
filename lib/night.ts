@@ -50,10 +50,10 @@ export function moonlight(scene:THREE.Scene,map:MapId,distance:number){
       mesh.position.set(x,y,z);scene.add(mesh);
     }
     for(const s of [-1,1]){
-      for(const [x,z,,h,d] of houses){
+      for(const [x,z,,h,d,levels] of houses){
         const inner=-Math.sign(x);
         block(s*(x-inner*1.5),2.69,s*(distance+z-d/2-.49),1.25,.095,.06,neon);
-        for(const k of [-3,0,3])block(s*x,h-.48,s*(distance+z+k),2.65,.045,.26,amber);
+        for(let floor=1;floor<=levels;floor++)for(const k of [-3,0,3])block(s*x,h*floor-.48,s*(distance+z+k),2.65,.045,.26,amber);
       }
       for(const [x,z] of [[-6,4],[7,-43]]){
         const px=x*s,pz=(distance+z)*s;

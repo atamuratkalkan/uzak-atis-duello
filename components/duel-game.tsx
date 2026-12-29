@@ -1267,7 +1267,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
         {initial.map === "mountain" && <span>Kalın gövdeler mermiyi durdurur. Çalıların arkasında R ile çömel veya yere yat.</span>}
         {initial.map === "canyon" && <span>Kayaların eğimli yüzünden yürüyerek zirveye çık.</span>}
         {practice && <span>Sağ tıkla dürbünü aç. Sol tıkla ateş et. Ayarları değiştirmek için Esc ile menüye dön.</span>}
-        {!practice && initial.map === "industrial" && <span>Sarı kenarlı merdivenlerden yürüyerek çatıya çık.</span>}
+        {!practice && initial.map === "industrial" && <span>İki katlı binalarda sarı merdivenler içeride. İkinci katta dönüp çatıya çık.</span>}
         <span>{practice ? "Merkezden sapma santimetreyle gösterilir." : swarm ? "10 Avcı’yı yen · Sağ tıkla dürbünü aç · Esc ile duraklat" : solo ? "Sağ tıkla dürbünü aç · Karşıda Avcı’yı bul · Esc ile duraklat" : "Fare hareketiyle bak · ESC ile fareyi serbest bırak"}</span><button onClick={onLeave}>{solo ? "Ana menü" : "Odadan çık"}</button></div></div>}
       </>}
       <div className="hit-notice" role="status">
