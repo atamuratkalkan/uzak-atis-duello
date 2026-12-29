@@ -169,7 +169,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
       scene.add(mesh);
       if (solid) {
         coverMeshes.push(mesh);
-        coverBoxes.push({ x, z, w, d, top: y+h/2 });
+        coverBoxes.push({ x, z, w, d, bottom:y-h/2, top: y+h/2 });
       }
       return mesh;
     };
@@ -787,7 +787,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
         }
         return move.tryFloor(floor);
       }
-      return movement[local].tryFloor(floorAt(coverBoxes,x,z));
+      return movement[local].tryFloor(floorAt(coverBoxes,x,z,movement[local].height));
     };
     const updateMovement = (dt: number) => {
       if (!state.running || state.hp[local]<=0 || dt <= 0) return;

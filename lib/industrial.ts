@@ -2,7 +2,7 @@ import * as THREE from "three";
 
 export const YARD_DISTANCE = 125;
 export const MAX_ROOF = 6;
-export type Block = { x:number; z:number; w:number; d:number; top:number };
+export type Block = { x:number; z:number; w:number; d:number; bottom?:number; top:number };
 type Box = (x:number, y:number, z:number, w:number, h:number, d:number, color:number, solid?:boolean) => THREE.Mesh;
 
 // Coordinates are relative to each spawn. The two yards rotate 180° around the gap.
@@ -12,19 +12,26 @@ export const houses = [
   [-33, 26, 14, 5, 12], [37, 30, 16, 6, 14],
 ];
 
-export function floorAt(blocks: Block[], x: number, z: number) {
+export function floorAt(blocks: Block[], x: number, z: number, feet=Infinity) {
   let top = 0;
   for (const b of blocks) {
+    // Ignore overhead slabs and rooftop props when walking inside.
+    if ((b.bottom??0)>feet+1.83) continue;
     if (Math.abs(x-b.x) < b.w/2+0.30 && Math.abs(z-b.z) < b.d/2+0.30) top = Math.max(top,b.top);
   }
   return top;
 }
 
 export function buildYard(scene: THREE.Scene, sign: number, box: Box) {
-  const solid = (x:number, y:number, z:number, w:number, h:number, d:number, color:number) =>
-    box(sign*x,y,sign*(YARD_DISTANCE+z),w,h,d,color,true);
+  // Keep individual hitboxes for raycasting, render their surfaces in the trim batch.
+  const solid = (x:number, y:number, z:number, w:number, h:number, d:number, color:number) => {
+    const hitbox=box(sign*x,y,sign*(YARD_DISTANCE+z),w,h,d,color,true);
+    hitbox.visible=false;
+    trim(x,y,z,w,h,d,color);
+  };
   // Batch trim, paint and recessed windows. Only structural pieces need ray tests.
   const details: number[][] = [];
+  const panes: number[][] = [];
   const trim = (x:number,y:number,z:number,w:number,h:number,d:number,color:number) =>
     details.push([sign*x,y,sign*(YARD_DISTANCE+z),w,h,d,color]);
   const iron = 0x303d43, gold = 0xffbe47, chalk = 0xe9dfc0;
@@ -64,42 +71,95 @@ export function buildYard(scene: THREE.Scene, sign: number, box: Box) {
     const stairX = x+inner*(w/2-2.1);
     const wall = [0xc37c56,0x97b0ae,0xc5b599,0x96a7b0,0x99aca4,0xb97957][i];
     const band = [0x963e29,0x286477,0x99733e,0x435c74,0x346961,0x934625][i];
-    solid(x,h/2,z,w,h,d,wall);
-    trim(x,h-0.16,z,w+0.18,0.30,d+0.18,iron);
-    trim(x,h-0.46,z,w+0.1,0.24,d+0.1,band);
-    trim(x,0.38,z,w+0.08,0.76,d+0.08,band);
-    trim(x,0.014,z,w+1.2,0.018,d+1.2,0x535b58);
-    // Painted door, window frames, mullions and a wide rolling shutter.
-    for (const side of [-1,1]) {
-      const face = z+side*d/2;
-      const door = x-inner*1.5;
-      trim(door,1.4,face,3.5,2.8,0.13,iron);
-      for (let r=0;r<8;r++) trim(door,0.19+r*0.32,face+side*0.07,3.12,0.29,0.04,0x728286);
-      trim(door,2.94,face,3.8,0.13,0.42,band);
-      trim(door,2.82,face+side*0.12,1,0.07,0.08,0xffdc88);
-      for (let row=0;row<(h>=5 ? 2 : 1);row++) {
-        const y = 1.81+row*1.65;
-        for (let k=-1;k<=1;k++) {
-          const pane = z+k*(d/3.6);
-          trim(x+side*w/2,y,pane,0.09,1.46,2.6,iron);
-          trim(x+side*(w/2+0.05),y,pane,0.035,1.2,2.38,0x426272);
-          trim(x+side*(w/2+0.08),y,pane,0.04,1.24,0.09,chalk);
-          trim(x+side*(w/2+0.09),y-0.75,pane,0.25,0.09,2.8,chalk);
+    const door=x-inner*1.5;
+    const glass=0x83cde0, concrete=0x717572;
+    // The roof is a separate slab. Lintels and upper walls leave headroom below.
+    solid(x,h-.11,z,w+.16,.22,d+.16,iron);
+    trim(x,.014,z,w+.6,.024,d+.6,0x686c68);
+    for(let n=-1;n<=1;n++){
+      trim(x,.03,z+n*3,w,.006,.024,0x414b4c);
+      trim(x,h-.32,z+n*3,w-.28,.17,.13,iron);
+      trim(x,h-.43,z+n*3,2.7,.08,.29,0xe6dec2);
+    }
+    for(const s of [-1,1]){
+      trim(door+s*1.42,.03,z,.088,.006,d+.55,gold);
+      // Outside and inside faces share a single opening. Glass passes shots.
+      for(const front of [true,false]){
+        const face=front?z+s*d/2:x+s*w/2;
+        const center=front?x:z, span=front?w:d;
+        const panel=(u:number,y:number,len:number,height:number,depth:number,color:number,
+          offset=0,physical=false)=>{
+          const put=physical?solid:trim;
+          const v=face+s*offset;
+          if(front)put(u,y,v,len,height,depth,color);
+          else put(v,y,u,depth,height,len,color);
+        };
+        const left=center-span/2,right=center+span/2;
+        panel(center,(h+2.6)/2,span,h-2.6,.22,wall,0,true);
+        panel(center,2.71,span,.18,.27,band);
+        for(let u=left+.16;u<right;u+=.31)panel(u,(h+2.6)/2,.043,h-3,.04,wall,.125);
+        const bay=(a:number,b:number)=>{
+          const mid=(a+b)/2,len=b-a;
+          panel(mid,.51,len,1.02,.23,concrete,0,true);
+          panel(mid,.46,len,.55,.25,band);
+          panel(mid,1.02,len,.1,.43,0x9ca6a1);
+          panes.push([sign*(front?mid:face),1.81,sign*(YARD_DISTANCE+(front?face:mid)),
+            front?len:.018,1.58,front?.018:len,glass]);
+          const count=Math.ceil(len/1.35);
+          for(let k=0;k<=count;k++)panel(a+k*len/count,1.81,.069,1.59,.14,iron);
+          panel(mid,2.16,len,.065,.14,iron);
+          panel(mid,2.57,len,.08,.17,iron);
+        };
+        const pier=(a:number,b:number)=>{
+          panel((a+b)/2,1.3,b-a,2.6,.24,wall,0,true);
+          panel((a+b)/2,(h-.22)/2,.18,h-.22,.35,iron);
+        };
+        pier(left,left+.62);pier(right-.62,right);
+        if(front){
+          bay(left+.62,door-1.95);bay(door+1.95,right-.62);
+          for(const edge of [-1,1]){
+            const jamb=door+edge*1.75;
+            pier(jamb-.20,jamb+.20);
+            for(let k=0;k<5;k++)panel(jamb,.18+k*.44,.21,.2,.41,gold);
+          }
+          panel(door,2.89,3.85,.44,.57,iron);
+          for(let k=0;k<4;k++)panel(door,2.73+k*.096,3.6,.046,.06,0x889697,.30);
+          panel(door,2.67,1.35,.065,.38,0xffdf9a,.28);
+        }else{
+          bay(left+.62,center-.25);bay(center+.25,right-.62);
+          pier(center-.25,center+.25);
         }
       }
-      if(side<0) {
-        trim(stairX,1.73,face,2.5,1.55,0.11,iron);
-        trim(stairX,1.73,face-0.07,2.22,1.28,0.05,0x476877);
-        trim(stairX,1.73,face-0.11,0.1,1.34,0.04,chalk);
+      // Workshop storage and steel workbenches, clear of the through aisle.
+      const bench=x+s*(w/2-1.15);
+      solid(bench,.45,z,1.2,.9,3.2,band);
+      trim(bench,.94,z,1.32,.08,3.34,0x353f44);
+      for(let k=-1;k<=1;k++){
+        trim(bench-s*.61,.48,z+k,.04,.66,.94,0x556268);
+        trim(bench-s*.65,.67,z+k,.06,.055,.38,chalk);
       }
     }
-    const steps=h*5;
+    crate(x+inner*(w/2-2.1),z-d/2+1.7,2,1.16);
+    // Open steel flight with folded risers, diagonal stringers and twin rails.
+    const steps=h*5, rear=z+d/2;
     for(let step=0;step<steps;step++) {
-      const top=h-step*0.2;
-      const tread=z+d/2+0.4*(step+0.5);
-      solid(stairX,top/2,tread,3.2,top,0.4,0x48565b);
-      trim(stairX,top+0.006,tread+0.14,3.2,0.012,0.095,step%4===0?gold:0x9fa9a7);
-      for(const edge of [-1,1]) trim(stairX+edge*1.49,top-0.09,tread+0.01,0.16,0.205,0.41,gold);
+      const top=h-step*.2,tread=rear+.4*(step+.5);
+      solid(stairX,top-.035,tread,2.38,.07,.4,0x55656b);
+      trim(stairX,top-.11,tread+.175,2.36,.18,.045,iron);
+      trim(stairX,top+.006,tread+.166,2.38,.012,.055,step%5===0?gold:0xa4aca7);
+      for(const edge of [-1,1]){
+        const railX=stairX+edge*1.16;
+        if(step%4===0 || step===steps-1)
+          trim(railX,top+.45,tread,.073,1.12,.073,gold);
+        if(step%6===0)trim(railX,top/2,tread,.12,top,.12,iron);
+      }
+    }
+    for(const edge of [-1,1]){
+      for(const rise of [-.17,.5,1]){
+        const size=rise<0?.18:.065;
+        details.push([sign*(stairX+edge*1.16),h/2+.1+rise,sign*(YARD_DISTANCE+rear+h),
+          size,size,h*Math.sqrt(5),rise<0?iron:gold,sign*Math.atan(.5)]);
+      }
     }
     // Keep the stair landing and the middle of each roof open.
     crate(x-inner*(w/2-2.2),z-d/2+1.55,2.7,1.25,h);
@@ -120,11 +180,15 @@ export function buildYard(scene: THREE.Scene, sign: number, box: Box) {
       trim(x+6,h+16,83,3.3,0.8,3.3,iron);
     }
   }
-  const batch = new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshLambertMaterial(),details.length);
-  const matrix = new THREE.Matrix4(), tint = new THREE.Color();
-  details.forEach(([x,y,z,w,h,d,color],index)=>{
-    batch.setMatrixAt(index,matrix.makeScale(w,h,d).setPosition(x,y,z));
-    batch.setColorAt(index,tint.setHex(color));
-  });
-  scene.add(batch);
+  function draw(items:number[][],material:THREE.Material) {
+    const batch = new THREE.InstancedMesh(new THREE.BoxGeometry(),material,items.length);
+    const scale=new THREE.Vector3(), matrix = new THREE.Matrix4(), tint = new THREE.Color();
+    items.forEach(([x,y,z,w,h,d,color,angle=0],index)=>{
+      batch.setMatrixAt(index,matrix.makeRotationX(angle).scale(scale.set(w,h,d)).setPosition(x,y,z));
+      batch.setColorAt(index,tint.setHex(color));
+    });
+    scene.add(batch);
+  }
+  draw(details,new THREE.MeshLambertMaterial());
+  draw(panes,new THREE.MeshLambertMaterial({transparent:true,opacity:.18,depthWrite:false}));
 }
