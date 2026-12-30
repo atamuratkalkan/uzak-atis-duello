@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Match } from "../app/page";
-import { BASE_FOV, ScopeZoom, tickSpacing, baseZoom, zoomLabel } from "../lib/scope";
+import { BASE_FOV, ScopeZoom, scopeFor, tickSpacing, baseZoom, zoomLabel } from "../lib/scope";
 import { advanceShot, replayPath, returnPath, returnTarget, supplySites, Climate, effects, lens, newStats, rangeScene, spawn, type Stats, type Replay } from "../lib/field";
 import { Hunter, squadPosts } from "../lib/hunter";
 import { Breath } from "../lib/breath";
@@ -102,7 +102,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
     const refillAt=capacity.map(()=>0);
     const remote=guns.map(()=>({pitch:0,aim:false,hold:false,power:0,peek:0,hide:0}));
     const gun = WEAPONS[guns[local]];
-    const scope = new ScopeZoom(gun);
+    const scope = new ScopeZoom(scopeFor(map,guns[local]));
     const state = {
       hp: fresh(),
       scores: [...initial.scores] as [number, number],
@@ -1208,7 +1208,7 @@ export function DuelGame({ seat:local, initial, role, send, register, onLeave, s
   const rivalHealth=rivals.reduce((a,b)=>a+b,0)/rivals.length;
   const windRight = hud.wind * (mySide === 0 ? 1 : -1);
   const milStep = tickSpacing(hud.zoom);
-  const { maxZoom, scopeFov } = WEAPONS[initial.weapons[local]];
+  const { maxZoom, scopeFov } = scopeFor(initial.map,initial.weapons[local]);
 
   return (
     <main className="game-shell" data-scoped={hud.aimed&&!film}>

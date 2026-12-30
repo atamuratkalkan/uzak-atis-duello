@@ -356,7 +356,7 @@ export default function Home() {
           </div>}
           {!solo&&!room&&<p className="mode-hint">{mode==="teams"?"İlk iki oyuncu A, sonraki iki oyuncu B takımında.":mode==="coop"?"İki arkadaş, kişi başına 100 can. Birlikte 10 Avcı’yı yenin.":"Bir arkadaşınla düello yap."} Kodla katılırsan odanın modu geçerli olur.</p>}
           <h2>Tüfeğini seç</h2>
-          <RifleCards value={weapon} choose={setWeapon}/>
+          <RifleCards map={range?"industrial":map} value={weapon} choose={setWeapon}/>
           {!range&&<p className="mode-hint">{MAGAZINE[weapon].size} mermi + {AMMO[weapon]-MAGAZINE[weapon].size} yedek · T şarjör ({MAGAZINE[weapon].seconds.toFixed(1).replace(".",",")} sn) · F ikmal (20 sn)</p>}
           {range ? <>
             <p className="mode-hint">Süre sınırı yok. Her atıştan sonra merkezden sapmanı santimetre olarak gör.</p>

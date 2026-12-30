@@ -1,6 +1,6 @@
-import { baseZoom, zoomLabel } from "../lib/scope";
+import { baseZoom, scopeFor, zoomLabel } from "../lib/scope";
 import { Check } from "lucide-react";
-import { WEAPONS, type WeaponId } from "../lib/duel-config";
+import { WEAPONS, type MapId, type WeaponId } from "../lib/duel-config";
 
 function PixelRifle({ id }: { id: WeaponId }) {
   const heavy = id === "heavy", wood = id === "balanced";
@@ -48,7 +48,7 @@ function PixelRifle({ id }: { id: WeaponId }) {
   </svg>;
 }
 
-export function RifleCards({ value, choose }: { value: WeaponId; choose: (id: WeaponId) => void }) {
+export function RifleCards({ map, value, choose }: { map: MapId; value: WeaponId; choose: (id: WeaponId) => void }) {
   return <div className="rifles" role="group" aria-label="Tüfek seçimi">
     {(["heavy", "balanced", "rapid"] as const).map((id,index) => {
       const selected = id === value;
@@ -59,7 +59,7 @@ export function RifleCards({ value, choose }: { value: WeaponId; choose: (id: We
           <span key={label} className="rating"><span>{label}</span><span className="bars" aria-hidden="true">{[1,2,3].map(n=><i key={n} className={n<=Number(score)?"lit":""}/>)}</span><strong>{score}/3</strong></span>
         )}
           <span className="rating projectile-speed"><span>Mermi hızı</span><strong>{WEAPONS[id].speed.toLocaleString("tr-TR")} m/s</strong></span>
-          <span className="rating optic"><span>Dürbün</span><strong>{zoomLabel(baseZoom(WEAPONS[id].scopeFov))}–{WEAPONS[id].maxZoom}×</strong></span>
+          <span className="rating optic"><span>Dürbün</span><strong>{zoomLabel(baseZoom(WEAPONS[id].scopeFov))}–{scopeFor(map,id).maxZoom}×</strong></span>
         </span>
       </button>;
     })}

@@ -1,3 +1,12 @@
+import { WEAPONS, type MapId, type WeaponId } from "./duel-config";
+
+const mountainZoom: Record<WeaponId,number> = {heavy:40, balanced:32, rapid:28};
+
+export function scopeFor(map:MapId, id:WeaponId) {
+  const {scopeFov,maxZoom}=WEAPONS[id];
+  return {scopeFov,maxZoom:map==="mountain"?mountainZoom[id]:maxZoom};
+}
+
 export const BASE_FOV = 70;
 
 // Preserve the original vertical field of view at the first detent.
