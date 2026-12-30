@@ -4,7 +4,7 @@ import { AMMO, MAGAZINE, type MapId } from "./duel-config";
 import type { Movement } from "./posture";
 
 type Point = [x: number, advance: number];
-type Cover = { hide: Point; peek: Point[]; prone?: boolean; gate?: Point };
+type Cover = { route?:Point[]; elevation?:number; hide: Point; peek: Point[]; prone?: boolean; gate?: Point };
 type Phase = "hide" | "approach" | "aim" | "withdraw" | "relocate" | "supply" | "refill" | "return";
 type Pose = { x: number; z: number; yaw: number };
 
@@ -94,7 +94,51 @@ const between = (a:number,b:number) => a + (b-a)*Math.random();
 const pick = <T,>(items:T[]) => items[Math.floor(Math.random()*items.length)];
 const separation = (a:Point,b:Point) => Math.hypot(a[0]-b[0],a[1]-b[1]);
 
+// Routes share the same waypoint objects up to each fork. Retrace only
+// the unshared part when changing floors, and the entire route for supplies.
+function workshopPosts(root:Cover):Cover[] {
+  if(root===positions.industrial[3]){
+    const hide:Point=[-11.8,37.35];
+    return [{hide,peek:[[-9.85,37.35],[-8.65,37.35]],elevation:0,
+      route:[root.hide,[-14.5,14],[-14.5,37.35],hide]}];
+  }
+  const inside:Point[]=[root.hide,[12.5,16],[12.5,23.5]];
+  const landing:Point[]=[...inside,[6.6,23.5],[6.6,28.5]];
+  const lower:Point=[10,31.83], upper:Point=[10.55,31.6], roof:Point=[9.7,29.65];
+  return [
+    {hide:lower,peek:[[8.48,31.83],[7.22,31.83]],elevation:0,
+      route:[...inside,[12.5,31.83],lower]},
+    {hide:upper,peek:[[8.3,31.6],[7.18,31.6]],elevation:4,
+      route:[...landing,[6.6,31.6],upper]},
+    {hide:roof,peek:[[8.1,29.65],[11.22,29.65]],prone:true,elevation:8,
+      route:[...landing,[9.05,28.5],[9.05,23.5],[11.25,23.5],[11.25,29.65],roof]},
+  ];
+}
+
 export class Hunter {
+  private patrol:Cover[]=[];
+  private visits=0;
+
+  private changePost(){
+    const current=this.patrol.indexOf(this.spot);
+    // Vary the first window and direction of travel on each building visit.
+    if(current===0 && this.patrol.length===4){
+      const [ground,upper,roof]=workshopPosts(this.spot);
+      this.patrol=[this.spot,...pick([[ground,upper,roof],[upper,roof,ground],[roof,upper,ground]])];
+    }
+    const next=this.patrol[(current+1)%this.patrol.length];
+    const from=this.spot.route??[this.spot.hide],to=next.route??[next.hide];
+    let common=0;
+    while(common<from.length && from[common]===to[common])common++;
+    this.path=from.slice(common-1,-1).reverse().concat(to.slice(common));
+    this.spot=next;
+    this.visits=0;
+    this.changeCover=false;
+    this.lastPeek=undefined;
+    this.phase="relocate";
+    this.pace=4.8;
+  }
+
   private readonly spots: Cover[];
   private spot: Cover;
   private previous?: Cover;
@@ -129,7 +173,7 @@ export class Hunter {
   }
 
   constructor(private map:MapId, private distance:number, private shotInterval:number,
-    private floor:(x:number,z:number)=>number,
+    private floor:(x:number,z:number,feet?:number)=>number,
     private clear:(from:THREE.Vector3,to:THREE.Vector3)=>boolean,
     private hard = false, private post?: Cover, private night=false, private magazine=MAGAZINE.balanced, private capacity=AMMO.balanced) {
     this.spots = positions[map];
@@ -139,6 +183,15 @@ export class Hunter {
   reset(bot:Pose, move:Movement) {
     const opening = this.spots.filter(s => s !== this.spot && Math.abs(s.hide[0]) <= 10);
     this.spot = this.post ?? pick(opening);
+    this.patrol=[];
+    this.visits=0;
+    if(this.map==="industrial"){
+      const root=this.post??positions.industrial[2];
+      if(root===positions.industrial[2] || root===positions.industrial[3]){
+        this.spot=root;
+        this.patrol=[root,...workshopPosts(root)];
+      }
+    }
     this.previous = undefined;
     this.lastPeek = this.lastSeen = this.sight = undefined;
     this.phase = "hide";
@@ -154,13 +207,13 @@ export class Hunter {
     this.timer = this.post ? between(2.9,8) : between(2.8,3.7);
     bot.x = this.spot.hide[0];
     bot.z = this.spot.hide[1]-this.distance;
-    move.height = move.ground = this.floor(bot.x,bot.z);
+    move.height = move.ground = this.floor(bot.x,bot.z,this.spot.elevation);
     move.stance = move.bend = this.spot.prone ? 2 : 1;
   }
 
   private eye([x,advance]:Point,height:number) {
     const z = advance-this.distance;
-    return new THREE.Vector3(x,this.floor(x,z)+height,z);
+    return new THREE.Vector3(x,this.floor(x,z,this.spot.elevation)+height,z);
   }
 
   private relocate() {
@@ -186,12 +239,14 @@ export class Hunter {
   }
 
   private seekSupply() {
-    const index=squadPosts[this.map].indexOf(this.spot);
+    const root=this.patrol[0]??this.spot;
+    const back=this.spot.route?.slice(0,-1).reverse()??[];
+    const index=squadPosts[this.map].indexOf(root);
     const via=routes[this.map][index] ?? [];
     const stop=supplySites[this.map].map(([x,z]):Point=>[-x,z-1])
-      .sort((a,b)=>separation(a,this.spot.hide)-separation(b,this.spot.hide))[0];
-    this.path=[...via,stop];
-    this.home=[...via].reverse().concat([this.spot.hide]);
+      .sort((a,b)=>separation(a,root.hide)-separation(b,root.hide))[0];
+    this.path=[...back,...via,stop];
+    this.home=[...back,...via].reverse().concat([this.spot.hide]);
     this.phase="supply";
     this.changeCover=false;
   }
@@ -230,7 +285,7 @@ export class Hunter {
     bot.x = THREE.MathUtils.lerp(start.x,x,ease);
     bot.z = THREE.MathUtils.lerp(start.z,z,ease);
     move.bend = THREE.MathUtils.lerp(start.bend,move.stance,ease);
-    move.height = move.ground = this.floor(bot.x,bot.z);
+    move.height = move.ground = this.floor(bot.x,bot.z,this.spot.elevation);
     if(t<1)return false;
     this.transition = undefined;
     return true;
@@ -242,10 +297,10 @@ export class Hunter {
     const dx=x-bot.x, dz=z-this.distance-bot.z;
     const length=Math.hypot(dx,dz);
     const pace = speed * (1 - 0.32 * move.bend);
-    const stride=Math.min(1,dt*pace/Math.max(length,0.00001));
+    const stride=Math.min(1,(this.patrol.length?Math.min(.145,dt*pace):dt*pace)/Math.max(length,0.00001));
     bot.x += dx*stride;
     bot.z += dz*stride;
-    move.height = move.ground = this.floor(bot.x,bot.z);
+    move.height = move.ground = this.floor(bot.x,bot.z,this.patrol.length?move.height:undefined);
     if (stride===1 || length<0.001) this.path.shift();
     return !this.path.length;
   }
@@ -299,6 +354,10 @@ export class Hunter {
           this.reserve -= this.loaded;
         }
         if (this.timer>0 || !unlocked) break;
+        if(this.patrol.length && this.changeCover){
+          if(!this.spot.route || this.visits>=2){this.changePost();break}
+          this.changeCover=false;
+        }
         if (this.changeCover && !this.post) {
           this.changeCover=false;
           this.relocate();
@@ -350,17 +409,22 @@ export class Hunter {
         if (this.retreatDelay>0) break;
         if (this.moveThroughCover(bot,move,dt)) {
           this.phase="hide";
+          this.visits++;
           this.timer=this.post ? between(1.4,4.5) : this.hard ? between(0.32,0.75) : between(0.55,1.25);
           this.changeCover=true;
         }
         break;
-      case "relocate":
+      case "relocate": {
         move.stance=0;
+        const next=this.path[0];
+        if(this.patrol.length && next)bot.yaw=Math.atan2(bot.x-next[0],bot.z+this.distance-next[1]);
         if (this.walk(bot,move,dt,this.pace)) {
           move.stance=hideStance;
           this.phase="hide";
           this.timer=Math.random()<0.25 ? between(1.7,2.6) : between(0.62,1.35);
         }
+        if(this.patrol.length){this.hiding=0;return}
+      }
     }
     // Keep the head tucked in proportion to the current crouch, even on an interrupted peek.
     this.hiding = Math.min(1,move.bend/(this.spot.prone ? 2 : 1));
